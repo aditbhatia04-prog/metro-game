@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Delhi Metro Journey</title>
+<style>
+/* layout: 3D view fills screen, journey card on top, joystick bottom-left, actions bottom-right */
+:root{color-scheme:dark;--panel:rgba(14,18,26,.9);--line:#39435a;--text:#f3f5fa;--mute:#a3adc2;--gold:#ffd23f}
+html,body{height:100%}
+body{margin:0;background:#0b0e14;color:var(--text);font:14px/1.4 system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+#wrap{position:relative;height:100%}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.box{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+#hud{left:8px;right:8px;top:8px;padding:8px 10px;border-top:5px solid var(--gold)}
+#where{font-weight:700;font-size:16px}#guide{color:var(--gold)}#info{color:var(--mute);font-variant-numeric:tabular-nums}
+#toast{left:50%;transform:translateX(-50%);top:38%;padding:8px 14px;width:max-content;max-width:80%;text-align:center;pointer-events:none}
+#joy{position:absolute;left:16px;bottom:20px;width:112px;height:112px;border-radius:50%;background:rgba(0,0,0,.35);border:2px solid #fff;touch-action:none}
+#knob{position:absolute;left:34px;top:34px;width:40px;height:40px;border-radius:50%;background:#fff}
+#acts{position:absolute;right:12px;bottom:20px;display:flex;flex-direction:column;gap:8px;align-items:flex-end;max-width:55%}
+button,select,input{font:600 15px system-ui,sans-serif;border-radius:10px;border:1px solid var(--line);background:#1a2130;color:var(--text);padding:11px 14px}
+button{cursor:pointer;touch-action:manipulation}
+button.main{background:var(--gold);color:#14110a;border-color:var(--gold)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #fff}
+#modal{position:absolute;inset:0;background:rgba(5,7,12,.82);display:flex;align-items:center;justify-content:center;padding:14px}
+#card{background:#131926;border:1px solid var(--line);border-radius:14px;padding:16px;width:100%;max-width:400px;max-height:100%;overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:9px}
+#card h2{margin:0;font-size:20px}#card p{margin:0;white-space:pre-line;color:var(--mute)}
+#card label{display:flex;flex-direction:column;gap:3px}
+[hidden]{display:none!important}
+#dash{position:absolute;right:12px;bottom:145px;color:#fff;background:#1a2130;border:1px solid #39435a;border-radius:10px;padding:10px 14px;text-decoration:none;font-weight:600}
+</style></head><body>
+<div id="wrap">
+<canvas id="c" aria-label="Metro station in 3D"></canvas>
+<div class="box" id="hud"><div id="where"></div><div id="guide"></div><div id="info"></div></div>
+<div class="box" id="toast" hidden></div>
+<div id="joy" aria-label="Walk"><div id="knob"></div></div>
+<div id="acts"><button id="act" class="main" hidden></button><button id="friendsB">Friends</button><button id="menuB">Route</button></div>
+<a id="dash" href="dashboard.html" style="bottom:auto;top:96px">Dashboard</a>
+<div id="modal"><div id="card"><h2>Delhi Metro Journey</h2><p>Loading…</p></div></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+/* ---------- network ---------- */
+const S=t=>t.split('|');
+const red=S('Shaheed Sthal (New Bus Adda)|Hindon River|Arthala|Mohan Nagar|Shyam Park|Major Mohit Sharma Rajendra Nagar|Raj Bagh|Shaheed Nagar|Dilshad Garden|Jhilmil|Mansarovar Park|Shahdara|Welcome|Seelampur|Shastri Park|Kashmere Gate|Tis Hazari|Pul Bangash|Pratap Nagar|Shastri Nagar|Inderlok|Kanhaiya Nagar|Keshav Puram|Netaji Subhash Place|Kohat Enclave|Pitampura|Rohini East|Rohini West|Rithala');
+const yellow=S('Samaypur Badli|Rohini Sector 18-19|Haiderpur Badli Mor|Jahangirpuri|Adarsh Nagar|Azadpur|Model Town|GTB Nagar|Vishwavidyalaya|Vidhan Sabha|Civil Lines|Kashmere Gate|Chandni Chowk|Chawri Bazar|New Delhi|Rajiv Chowk|Patel Chowk|Central Secretariat|Udyog Bhawan|Lok Kalyan Marg|Jor Bagh|Dilli Haat - INA|AIIMS|Green Park|Hauz Khas|Malviya Nagar|Saket|Qutab Minar|Chhatarpur|Sultanpur|Ghitorni|Arjan Garh|Guru Dronacharya|Sikanderpur|MG Road|IFFCO Chowk|Millennium City Centre Gurugram');
+const blueW=S('Dwarka Sector 21|Dwarka Sector 8|Dwarka Sector 9|Dwarka Sector 10|Dwarka Sector 11|Dwarka Sector 12|Dwarka Sector 13|Dwarka Sector 14|Dwarka|Dwarka Mor|Nawada|Uttam Nagar West|Uttam Nagar East|Janakpuri West|Janakpuri East|Tilak Nagar|Subhash Nagar|Tagore Garden|Rajouri Garden|Ramesh Nagar|Moti Nagar|Kirti Nagar|Shadipur|Patel Nagar|Rajendra Place|Karol Bagh|Jhandewalan|RK Ashram Marg|Rajiv Chowk|Barakhamba Road|Mandi House|Supreme Court|Indraprastha|Yamuna Bank');
+const noida=S('Akshardham|Mayur Vihar-I|Mayur Vihar Extension|New Ashok Nagar|Noida Sector 15|Noida Sector 16|Noida Sector 18|Botanical Garden|Golf Course|Noida City Centre|Noida Sector 34|Noida Sector 52|Noida Sector 61|Noida Sector 59|Noida Sector 62|Noida Electronic City');
+const vaish=S('Laxmi Nagar|Nirman Vihar|Preet Vihar|Karkarduma|Anand Vihar|Kaushambi|Vaishali');
+const green=S('Ashok Park Main|Punjabi Bagh|Punjabi Bagh West|Shivaji Park|Madipur|Paschim Vihar East|Paschim Vihar West|Peeragarhi|Udyog Nagar|Maharaja Surajmal Stadium|Nangloi|Nangloi Railway Station|Rajdhani Park|Mundka|Mundka Industrial Area|Ghevra|Tikri Kalan|Tikri Border|Pandit Shree Ram Sharma|Bahadurgarh City|Brigadier Hoshiyar Singh');
+const violet=S('Kashmere Gate|Lal Quila|Jama Masjid|Delhi Gate|ITO|Mandi House|Janpath|Central Secretariat|Khan Market|JLN Stadium|Jangpura|Lajpat Nagar|Moolchand|Kailash Colony|Nehru Place|Kalkaji Mandir|Govindpuri|Harkesh Nagar Okhla|Jasola Apollo|Sarita Vihar|Mohan Estate|Tughlakabad Station|Badarpur Border|Sarai|NHPC Chowk|Mewla Maharajpur|Sector 28|Badkhal Mor|Old Faridabad|Neelam Chowk Ajronda|Bata Chowk|Escorts Mujesar|Sant Surdas (Sihi)|Raja Nahar Singh (Ballabhgarh)');
+const pink=S('Maujpur - Babarpur|Yamuna Vihar|Bhajanpura|Khajuri Khas|Nanaksar - Sonia Vihar|Jagatpur - Wazirabad|Jharoda Majra|Burari|Majlis Park|Azadpur|Shalimar Bagh|Netaji Subhash Place|Shakurpur|Punjabi Bagh West|ESI - Basaidarapur|Rajouri Garden|Mayapuri|Naraina Vihar|Delhi Cantt|Durgabai Deshmukh South Campus|Sir M. Vishweshwaraiah Moti Bagh|Bhikaji Cama Place|Sarojini Nagar|Dilli Haat - INA|South Extension|Lajpat Nagar|Vinobapuri|Ashram|Sarai Kale Khan - Nizamuddin|Mayur Vihar-I|Shree Ram Mandir Mayur Vihar|Trilokpuri - Sanjay Lake|East Vinod Nagar|Mandawali - West Vinod Nagar|IP Extension|Anand Vihar|Karkarduma|Karkarduma Court|Krishna Nagar|East Azad Nagar|Welcome|Jaffrabad');
+const magS=S('Janakpuri West|Dabri Mor - Janakpuri South|Dashrathpuri|Palam|Sadar Bazar Cantonment|Terminal 1 IGI Airport|Shankar Vihar|Vasant Vihar|Munirka|RK Puram|IIT|Hauz Khas|Panchsheel Park|Chirag Delhi|Greater Kailash|Nehru Enclave|Kalkaji Mandir|Okhla NSIC|Sukhdev Vihar|Jamia Millia Islamia|Okhla Vihar|Jasola Vihar Shaheen Bagh|Kalindi Kunj|Okhla Bird Sanctuary|Botanical Garden');
+const LINES={R:['Red','#e53935'],Y:['Yellow','#f6c700'],B:['Blue','#1e73d8'],G:['Green','#2e9e4f'],V:['Violet','#7e4bb5'],P:['Pink','#ec5f99'],M:['Magenta','#c2288f'],O:['Airport Express','#f57c22'],E:['Grey','#8b929c']};
+const SV=[['R',red],['Y',yellow],['B',[...blueW,...noida]],['B',[...blueW,...vaish]],
+['G',['Inderlok',...green]],['G',['Kirti Nagar','Satguru Ram Singh Marg',...green]],['V',violet],
+['P',pink,true],['P',S('Maujpur - Babarpur|Gokulpuri|Johri Enclave|Shiv Vihar')],
+['M',S('Majlis Park|Bhalaswa|Haiderpur Badli Mor|Haiderpur Village|Uttari Pitampura - Prashant Vihar|Madhuban Chowk|Deepali Chowk')],
+['M',S('Krishna Park Extension|Janakpuri West')],['M',magS],
+['O',S('New Delhi|Shivaji Stadium|Dhaula Kuan|Delhi Aerocity|IGI Airport T3|Dwarka Sector 21|Yashobhoomi Dwarka Sector 25')],
+['E',S('Dwarka|Nangli|Najafgarh|Dhansa Bus Stand')]].map(([l,st,loop])=>({l,st,loop:!!loop,name:LINES[l][0],col:LINES[l][1]}));
+const ALL=[...new Set(SV.flatMap(s=>s.st))].sort();
+const WALK={'Dhaula Kuan':'Durgabai Deshmukh South Campus','Durgabai Deshmukh South Campus':'Dhaula Kuan'};
+const at=name=>SV.map((s,i)=>s.st.includes(name)?i:-1).filter(i=>i>=0);
+const stName=(sv,d,k)=>{const a=SV[sv].st,n=a.length;return SV[sv].loop?a[d?(n-(k%n))%n:k%n]:a[d?n-1-k:k]};
+const kOf=(sv,d,name)=>{const a=SV[sv].st,i=a.indexOf(name),n=a.length;return SV[sv].loop?(d?(n-i)%n:i):(d?n-1-i:i)};
+const towards=(sv,d,name)=>{const s=SV[sv];if(s.loop)return stName(sv,d,kOf(sv,d,name)+6)+' (ring)';return s.st[d?0:s.st.length-1]};
+const hasDir=(sv,d,name)=>SV[sv].loop||kOf(sv,d,name)<SV[sv].st.length-1;
+
+/* shortest route: minutes-like cost, changing lines costs extra */
+function route(from,to){const key=(n,s,d)=>n+'~'+s+'~'+d,best={},q=[];
+ at(from).forEach(s=>[0,1].forEach(d=>q.push({c:0,n:from,s,d,path:[]})));
+ while(q.length){q.sort((a,b)=>a.c-b.c);const u=q.shift(),k=key(u.n,u.s,u.d);if(best[k])continue;best[k]=1;
+  if(u.n===to)return u.path;
+  if(hasDir(u.s,u.d,u.n)){const m=stName(u.s,u.d,kOf(u.s,u.d,u.n)+1);q.push({c:u.c+2,n:m,s:u.s,d:u.d,path:[...u.path,{from:u.n,to:m,s:u.s,d:u.d}]})}
+  [u.n,WALK[u.n]].filter(Boolean).forEach(n=>at(n).forEach(s=>[0,1].forEach(d=>{if(s!==u.s||d!==u.d||n!==u.n)q.push({c:u.c+(u.path.length?(n!==u.n?10:SV[s].l===SV[u.s].l?3:6):.1),n,s,d,path:u.path})})))}
+ return[]}
+const legs=p=>p.reduce((a,h)=>{const l=a[a.length-1];if(l&&l.s===h.s&&l.d===h.d&&l.to===h.from){l.to=h.to;l.stops++}else a.push({...h,stops:1});return a},[]);
+
+/* ---------- shared train clock ---------- */
+const HEAD=45,HOP=16,DWELL=14,CYC=HOP+DWELL;
+const now=()=>Date.now()/1000;
+const nextTrain=(k)=>Math.ceil((now()-DWELL-k*CYC)/HEAD);
+const arrival=(n,k)=>n*HEAD+k*CYC;
+
+/* ---------- state ---------- */
+let G={name:'',st:'Rajiv Chowk',sv:1,dest:'Hauz Khas',ticket:false,checked:false,money:500,trips:0,where:'hall',ride:null,t0:0,from:'Rajiv Chowk',voice:true};
+let x=0,z=31,yaw=0,pitch=0,sit=false,paused=true,freeze=0;
+try{const s=JSON.parse(localStorage.getItem('metro-journey'));if(s){G.name=s.name||'';G.trips=s.trips|0}}catch(e){}
+const keep=()=>{try{localStorage.setItem('metro-journey',JSON.stringify({name:G.name,trips:G.trips}))}catch(e){}};
+
+let toastT;function toast(m){const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,3000)}
+function announce(m){toast(m);if(!G.voice)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(m);u.lang='en-IN';speechSynthesis.speak(u)}catch(e){}}
+
+function card(title,text){paused=true;stopInput();const c=$('card');c.textContent='';const h=document.createElement('h2');h.textContent=title;const p=document.createElement('p');p.textContent=text||'';c.append(h,p);$('modal').hidden=false;return c}
+function btn(c,label,fn,main){const b=document.createElement('button');b.textContent=label;if(main)b.className='main';b.onclick=fn;c.append(b);return b}
+function close(){$('modal').hidden=true;paused=false}
+function picker(c,label,val){const l=document.createElement('label');l.textContent=label;const s=document.createElement('select');ALL.forEach(n=>s.add(new Option(n,n,false,n===val)));l.append(s);c.append(l);return s}
+function plan(from,to){const L=legs(route(from,to));return L.map((l,i)=>`${i+1}. ${SV[l.s].name} Line towards ${towards(l.s,l.d,l.from)}: ${l.stops} stop${l.stops>1?'s':''} to ${l.to}`).join('\n')}
+function fare(a,b){const km=route(a,b).length*1.2;return km<=2?11:km<=5?21:km<=12?32:km<=21?43:km<=32?54:64}
+
+/* ---------- 3D ---------- */
+let R,scene,cam,hall,coach,tex={},trains=[],doorsIn=[],tunnel=[],outSign,stripSign,boards=[],friendObjs=new Map(),lineMats=[];
+const M=(c,o)=>new THREE.MeshLambertMaterial(Object.assign({color:c},o||{}));
+function box(p,w,h,d,mat,px,py,pz){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(px,py,pz);p.add(m);return m}
+function sign(w,h,cw,ch){const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;const t=new THREE.CanvasTexture(cv);const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:t}));m.userData={g:cv.getContext('2d'),t,cw,ch,text:''};return m}
+function write(m,lines,bg,fg){const u=m.userData,key=lines.join('|')+bg;if(u.text===key)return;u.text=key;const g=u.g;g.fillStyle=bg||'#101828';g.fillRect(0,0,u.cw,u.ch);g.fillStyle=fg||'#fff';g.textAlign='center';g.textBaseline='middle';
+ const lh=u.ch/lines.length;lines.forEach((t,i)=>{let s=lh*.6;g.font=`700 ${s}px system-ui`;const w=g.measureText(t).width;if(w>u.cw*.94){s*=u.cw*.94/w;g.font=`700 ${s}px system-ui`}g.fillText(t,u.cw/2,lh*(i+.5))});u.t.needsUpdate=true}
+const SKIN=[0xf1c7a0,0xd9a06f,0xc98f66,0xa86f4a,0x7a4a30];
+const HAIR=[0x17100c,0x4a2b18,0x8a8a8a,0xa3401f];
+const PANTS=[0x252a38,0x2f4a78,0x6b5a45,0x111111,0xd8d4c8];
+const SHIRTS=[0x3f6fb5,0xb8474f,0x3c8c6e,0xd9a43b,0x7a5ca8,0xe8e4da,0x444a58,0xd36f98];
+const PARTS=[['Skin tone',['Very light','Light','Medium','Tan','Deep']],['Hair colour',['Black','Brown','Grey','Red']],['Hair style',['Short','Long','Turban','Cap']],['Top colour',['Blue','Red','Green','Mustard','Purple','White','Charcoal','Pink']],['Bottom colour',['Navy','Denim','Khaki','Black','Cream']],['Bag',['None','Backpack']]];
+let AV=[2,0,0,0,0,1];
+const okAv=a=>PARTS.map((p,i)=>{const v=Array.isArray(a)?a[i]|0:0;return v>=0&&v<p[1].length?v:0});
+try{const v=JSON.parse(localStorage.getItem('metro-avatar'));if(v)AV=okAv(v)}catch(e){}
+function human(av){const p=new THREE.Group(),[sk,hc,hs,sh,pa,bag]=okAv(av),shirt=M(SHIRTS[sh]),skin=M(SKIN[sk]);
+ [-.13,.13].forEach(dx=>box(p,.18,.8,.2,M(PANTS[pa]),dx,.4,0));
+ box(p,.52,.65,.28,shirt,0,1.13,0);[-.33,.33].forEach(dx=>box(p,.12,.6,.14,shirt,dx,1.1,0));
+ const ball=(r,m,y,z,cap)=>{const h=new THREE.Mesh(new THREE.SphereGeometry(r,14,10,0,Math.PI*2,0,cap||Math.PI),m);h.position.set(0,y,z);p.add(h);return h};
+ ball(.17,skin,1.65,0);const hm=M(HAIR[hc]);
+ if(hs<2){ball(.18,hm,1.68,-.01,Math.PI/2.2);if(hs===1)box(p,.34,.42,.08,hm,0,1.52,-.15)}
+ else if(hs===2)ball(.21,shirt,1.69,-.01,Math.PI/2);
+ else{ball(.185,shirt,1.69,0,Math.PI/2.4);box(p,.22,.03,.18,shirt,0,1.76,.19)}
+ if(bag)box(p,.38,.46,.2,M(0x2b2f3a),0,1.14,-.24);
+ return p}
+function disposeTree(o){o.traverse(c=>{if(c.geometry)c.geometry.dispose()})}
+
+/* ---------- crowd (instanced so phones can cope) ---------- */
+function makeCrowd(parent,max){const geo=[new THREE.BoxGeometry(.4,.8,.22),new THREE.BoxGeometry(.56,.66,.3),new THREE.SphereGeometry(.17,8,6),new THREE.SphereGeometry(.19,8,5,0,Math.PI*2,0,Math.PI/2)];
+ const mesh=geo.map(g=>{const m=new THREE.InstancedMesh(g,M(0xffffff),max);m.frustumCulled=false;parent.add(m);return m});
+ return{mesh,max,list:[]}}
+const dummy=new THREE.Object3D(),tint=new THREE.Color();
+function fill(c,list){c.list=list.slice(0,c.max);c.list.forEach((q,i)=>{const r=Math.random,cols=[PANTS[r()*5|0],SHIRTS[r()*8|0],SKIN[r()*4|0],HAIR[r()<.85?0:1+(r()*3|0)]];
+  c.mesh.forEach((m,j)=>m.setColorAt(i,tint.set(cols[j])))});
+ c.mesh.forEach(m=>{m.count=c.list.length;if(m.instanceColor)m.instanceColor.needsUpdate=true});place(c)}
+function place(c){c.list.forEach((q,i)=>{const sit=q.sit,fx=Math.sin(q.r),fz=Math.cos(q.r);
+  [[sit?.3:.4,sit?.6:1,sit?.3:0],[sit?.9:1.13,1,0],[sit?1.42:1.65,1,0],[sit?1.45:1.68,1,0]].forEach(([y,sy,f],j)=>{dummy.position.set(q.x+fx*f,y,q.z+fz*f);dummy.rotation.set(0,q.r,0);dummy.scale.set(1,sy,1);dummy.updateMatrix();c.mesh[j].setMatrixAt(i,dummy.matrix)})});
+ c.mesh.forEach(m=>m.instanceMatrix.needsUpdate=true)}
+const BUSY=['Rajiv Chowk','Kashmere Gate','New Delhi','Central Secretariat','Chandni Chowk','Mandi House','Noida City Centre','Millennium City Centre Gurugram','Anand Vihar','Botanical Garden','Hauz Khas'];
+function level(name){const h=(new Date(Date.now()+19800000)).getUTCHours(),peak=(h>=8&&h<11)||(h>=17&&h<21),night=h>=23||h<6;
+ return Math.min(1,(peak?.75:night?.2:.5)+(BUSY.includes(name)?.3:0))}
+let hallCrowd,coachCrowd;
+function fillHall(name){const l=level(name),out=[],r=Math.random;
+ /* queues at the platform doors */
+ [-1,1].forEach(s=>[-20.8,-17.2,-7.8,-4.2,5.2,8.8].forEach(dz=>{for(let i=0;i<Math.round(l*5);i++)out.push({x:s*(4.9-i*.55),z:dz+(i%2?.35:-.35)+1,r:s*1.57,v:0})}));
+ /* people walking */
+ for(let i=0;i<l*90;i++)out.push({x:(r()-.5)*8.4,z:-27+r()*40,r:r()<.5?0:Math.PI,v:.4+r()*.7});
+ /* entry hall */
+ for(let i=0;i<l*25;i++){const x=(r()<.5?-1:1)*(2.5+r()*8);out.push({x,z:15.5+r()*17,r:r()*6.28,v:0})}
+ for(let i=0;i<l*6;i++)out.push({x:-8+(r()-.5),z:28.5+i*.6,r:Math.PI,v:0});
+ fill(hallCrowd,out)}
+function fillCoach(name){const l=level(name),out=[],r=Math.random;
+ [-1,1].forEach(s=>{for(const[a,b]of[[-10.5,-7.5],[-3.4,3.4],[7.5,10.5]])for(let z=a;z<=b;z+=.75)if(r()<.5+l/2)out.push({x:s*1.45,z,r:-s*1.57,sit:true})});
+ for(let i=0,n=Math.round(l*55);i<n;i++){const x=(r()-.5)*2,z=(r()-.5)*19.5;if(Math.abs(Math.abs(z)-5.5)<.9&&Math.abs(x)>.6)continue;out.push({x,z,r:r()*6.28})}
+ fill(coachCrowd,out)}
+function moveCrowd(dt){if(G.where!=='hall')return;hallCrowd.list.forEach(q=>{if(!q.v)return;q.z+=Math.cos(q.r)*q.v*dt;if(q.z>13){q.z=13;q.r=Math.PI}if(q.z<-28){q.z=-28;q.r=0}});place(hallCrowd)}
+/* how much the crowd slows you: you can squeeze through but not stroll */
+function squeeze(px,pz){const c=G.where==='train'?coachCrowd:hallCrowd;return c.list.some(q=>Math.abs(q.x-px)<.45&&Math.abs(q.z-pz)<.45)?.4:1}
+function avatarMenu(back){const c=card('Your avatar','');const cv2=document.createElement('canvas');cv2.style.cssText='width:150px;height:200px;align-self:center;flex:none;background:#2a3346;border-radius:10px';c.append(cv2);
+ let pr=null,sc,ca;try{pr=new THREE.WebGLRenderer({canvas:cv2,antialias:true,alpha:true});pr.setSize(150,200,false);sc=new THREE.Scene();sc.add(new THREE.HemisphereLight(0xffffff,0x555555,1.1));ca=new THREE.PerspectiveCamera(35,.75,.1,10);ca.position.set(0,1.1,3.3);ca.lookAt(0,.95,0)}catch(e){cv2.remove()}
+ let fig;const draw=()=>{if(!pr)return;if(fig){sc.remove(fig);disposeTree(fig)}fig=human(AV);fig.rotation.y=.45;sc.add(fig);pr.render(sc,ca)};
+ PARTS.forEach(([name,opts],i)=>{const lb=document.createElement('label');lb.textContent=name;const se=document.createElement('select');opts.forEach((o,j)=>se.add(new Option(o,j,false,AV[i]===j)));se.onchange=()=>{AV[i]=+se.value;draw()};lb.append(se);c.append(lb)});
+ btn(c,'Save avatar',()=>{try{localStorage.setItem('metro-avatar',JSON.stringify(AV))}catch(e){}if(pr){pr.dispose();pr.forceContextLoss()}share();back()},true);draw()}
+
+function buildHall(){hall=new THREE.Group();const lm=M(0xf6c700);lineMats.push(lm);
+ const floor=M(0x9d9a92),tile=M(0xb4b0a6),wall=M(0xd9d6cc),steel=M(0x9aa3ad),dark=M(0x1b1d23),yel=M(0xf2c200);
+ box(hall,12,1,45,floor,0,-.5,-8);box(hall,24,1,20,floor,0,-.5,24.5);
+ for(let zz=-28;zz<14;zz+=3)box(hall,12,.02,.08,tile,0,.01,zz);
+ [-1,1].forEach(s=>{box(hall,.25,.03,45,yel,s*5.4,.02,-8);box(hall,.5,.04,45,dark,s*5.75,.02,-8);
+  box(hall,6,.3,60,M(0x34363c),s*9,-1.4,-8);[-.7,.7].forEach(r=>box(hall,.1,.12,60,steel,s*8.6+r,-1.2,-8));
+  box(hall,.4,7,60,wall,s*12,2,-8);box(hall,.05,.45,60,lm,s*11.75,2.9,-8);
+  for(let zz=-24;zz<12;zz+=9){box(hall,.6,5,.6,wall,s*2.6,2.5,zz);box(hall,.64,.5,.64,lm,s*2.6,2.2,zz);
+   box(hall,.7,.12,2.4,steel,s*2,.5,zz+3);box(hall,.1,.5,2,steel,s*2,.25,zz+3)}
+  box(hall,.4,6,20,wall,s*12,2,24.5)});
+ box(hall,24,.3,65,M(0xeceae3),0,5.4,2);
+ for(let zz=-28;zz<34;zz+=5)[-3.5,3.5].forEach(xx=>box(hall,1.6,.05,.3,new THREE.MeshBasicMaterial({color:0xffffff}),xx,5.22,zz));
+ box(hall,24,6,.3,wall,0,2.5,-30.6);box(hall,24,6,.3,wall,0,2.5,34.6);
+ [-1,1].forEach(s=>box(hall,6,3.4,.3,wall,s*9,1.7,14.5));
+ /* gates */
+ for(let gx=-6;gx<=6;gx+=2){box(hall,.45,1,1.6,steel,gx,.5,18);box(hall,.3,.06,.5,new THREE.MeshBasicMaterial({color:0x35d06f}),gx,1.04,18.4)}
+ [-1,1].forEach(s=>box(hall,5.6,1.1,.2,steel,s*9.1,.55,18));
+ /* security frame */
+ [-1.1,1.1].forEach(dx=>box(hall,.25,2.4,.6,M(0x52606e),dx,1.2,22.5));box(hall,2.45,.25,.6,M(0x52606e),0,2.4,22.5);
+ [-1,1].forEach(s=>box(hall,10.4,1,.15,steel,s*6.6,.5,22.5));
+ box(hall,1.3,.9,3,dark,2.2,.45,23.5);
+ const guard=human([2,0,3,2,2,0]);guard.position.set(-2,0,22);guard.rotation.y=.6;hall.add(guard);
+ /* ticket counter and machine */
+ box(hall,3,1.1,1.2,M(0x2b4a7a),-8,.55,27);const ts=sign(3,.7,384,90);ts.position.set(-8,2.6,27);write(ts,['TICKETS · TOKEN'],'#123a75');hall.add(ts);
+ const clerk=human([1,0,0,0,0,0]);clerk.position.set(-8,0,26);hall.add(clerk);
+ const es=sign(4,.8,512,100);es.position.set(0,3.6,34.4);es.rotation.y=Math.PI;write(es,['EXIT · निकास'],'#0d6b35');hall.add(es);
+ /* hanging boards */
+ const mk=(w,h,px,py,pz,ry,cw,ch)=>{const s=sign(w,h,cw,ch);s.position.set(px,py,pz);s.rotation.y=ry||0;hall.add(s);return s};
+ boards=[mk(6,1.3,0,4.2,14,0,768,166),mk(4.6,1.4,-3.4,3.9,-4,0,600,182),mk(4.6,1.4,3.4,3.9,-4,0,600,182),mk(5,1.2,0,3.4,-30.4,0,600,144),mk(8,1.4,-11.7,2,-6,Math.PI/2,900,158),mk(8,1.4,11.7,2,-6,-Math.PI/2,900,158)];
+ /* trains */
+ trains=[-1,1].map((s,d)=>{const t=new THREE.Group(),body=M(0xcfd6de),glass=M(0x1d2a3a),inside=M(0xfff0c4,{emissive:0x665522});
+  for(let c=0;c<3;c++){const cz=-19+c*13;box(t,3,2.9,12.4,body,0,.9,cz);box(t,3.05,.3,12.4,lm,0,.35,cz);
+   [-3.6,0,3.6].forEach(w=>box(t,3.06,.9,2,glass,0,1.5,cz+w));}
+  const dr=[];for(let c=0;c<3;c++)[-1.8,1.8].forEach(o=>{const cz=-19+c*13+o;box(t,.1,2.2,1.5,inside,-s*1.52,1.1,cz);[-1,1].forEach(h=>{const leaf=box(t,.12,2.2,.75,steel,-s*1.55,1.1,cz+h*.375);leaf.userData={z:cz+h*.375,h};dr.push(leaf)})});
+  t.position.set(s*8,0,0);t.userData={dr,open:0,s,d};hall.add(t);return t});
+ hallCrowd=makeCrowd(hall,220);
+ scene.add(hall)}
+
+function buildCoach(){coach=new THREE.Group();const lm=M(0xf6c700);lineMats.push(lm);
+ const floor=M(0x6f747c),body=M(0xdfe3e8),steel=M(0xc3cbd3),seat=M(0x8c97a6);
+ box(coach,3.6,.2,22,floor,0,-.1,0);box(coach,3.6,.15,22,body,0,2.85,0);
+ [-.6,.6].forEach(px=>{box(coach,.06,.06,22,steel,px,2.15,0);for(let zz=-9;zz<=9;zz+=1.1)box(coach,.03,.25,.03,lm,px,2,zz);box(coach,.2,.03,20,new THREE.MeshBasicMaterial({color:0xffffff}),px,2.76,0)});
+ [-1,1].forEach(s=>box(coach,3.6,3,.2,body,0,1.4,s*11));
+ [-1,1].forEach(s=>{const wx=s*1.8;
+  [[-9,4],[0,8],[9,4]].forEach(([cz,len])=>{box(coach,.1,1.1,len,body,wx,.55,cz);box(coach,.1,.9,len,body,wx,2.35,cz);box(coach,.12,.15,len,lm,wx,1.15,cz);
+   for(let e of[-len/2,len/2])box(coach,.12,1,.15,body,wx,1.45,cz+e);
+   box(coach,.5,.12,len-.6,seat,s*1.5,.5,cz);box(coach,.1,.5,len-.6,seat,s*1.72,.85,cz)});
+  [-5.5,5.5].forEach(dz=>{[-1,1].forEach(h=>{const leaf=new THREE.Group();box(leaf,.1,1.1,1.5,steel,0,.55,0);box(leaf,.1,.6,1.5,steel,0,2.5,0);[-.68,.68].forEach(e=>box(leaf,.1,1.1,.14,steel,0,1.65,e));leaf.position.set(wx,0,dz+h*.75);leaf.userData={z:dz+h*.75,h,s};coach.add(leaf);doorsIn.push(leaf)});
+   box(coach,.05,2.6,.05,steel,s*1.2,1.4,dz-1.6);box(coach,.05,2.6,.05,steel,s*1.2,1.4,dz+1.6)})});
+ coachCrowd=makeCrowd(coach,110);
+ stripSign=[-1,1].map(s=>{const m=sign(2.8,.42,700,104);m.position.set(0,2.45,s*3.6);if(s>0)m.rotation.y=Math.PI;coach.add(m);return m});
+ /* outside the windows */
+ for(let i=0;i<24;i++)tunnel.push(box(coach,.15,2.6,.3,M(0x394256),(i%2?1:-1)*3.4,1.4,-30+(i>>1)*5));
+ outSign=[-1,1].map(s=>{const m=sign(7,1.6,800,184);m.position.set(s*3.6,1.7,0);m.rotation.y=-s*Math.PI/2;coach.add(m);return m});
+ scene.add(coach)}
+
+function init3D(){R=new THREE.WebGLRenderer({canvas:$('c'),antialias:true});R.setPixelRatio(Math.min(2,devicePixelRatio||1));
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x0b0e14);scene.fog=new THREE.Fog(0x0b0e14,30,75);
+ cam=new THREE.PerspectiveCamera(72,1,.1,120);cam.rotation.order='YXZ';
+ scene.add(new THREE.HemisphereLight(0xffffff,0x55504a,.85));const d=new THREE.DirectionalLight(0xffffff,.35);d.position.set(3,8,5);scene.add(d);
+ buildHall();buildCoach();size();addEventListener('resize',size)}
+function size(){const c=$('c'),w=c.clientWidth,h=c.clientHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+
+/* ---------- places ---------- */
+function theme(){const col=SV[G.where==='train'?G.ride.s:G.sv].col;lineMats.forEach(m=>m.color.set(col));$('hud').style.borderTopColor=col}
+function enterStation(name,sv){G.st=name;G.sv=sv;G.where='hall';G.ride=null;sit=false;theme();
+ const t=d=>hasDir(sv,d,name)?towards(sv,d,name):'Terminates here';
+ write(boards[0],[name,SV[sv].name+' Line'],SV[sv].col,['Y'].includes(SV[sv].l)?'#111':'#fff');
+ write(boards[1],['← Platform 1','towards '+t(0)],'#101828');write(boards[2],['Platform 2 →','towards '+t(1)],'#101828');
+ write(boards[3],['Change line ⇄','walk here'],'#3a2a05','#ffd23f');write(boards[4],[name],'#f4f4f0','#14213d');write(boards[5],[name],'#f4f4f0','#14213d');
+ boards[3].visible=otherLines().length>0;fillHall(name)}
+function otherLines(){return[G.st,WALK[G.st]].filter(Boolean).flatMap(n=>at(n).map(s=>({n,s}))).filter(o=>o.s!==G.sv||o.n!==G.st)}
+function changeMenu(){const c=card('Change line','Follow the signs to another platform.');otherLines().forEach(o=>{const to=SV[o.s];btn(c,`${to.name} Line (${to.st[0]} – ${to.loop?'ring':to.st[to.st.length-1]})${o.n!==G.st?' at '+o.n:''}`,()=>{G.st=o.n;x=0;z=-22;yaw=Math.PI;enterStation(o.n,o.s);close();announce('This is '+o.n+', '+to.name+' Line')})});
+ btn(c,'Stay here',()=>{z=-26;close()})}
+function board(t){const d=t.userData.d,k=kOf(G.sv,d,G.st);G.ride={s:G.sv,d,n:nextTrain(k),last:-1,open:true};G.where='train';x=t.userData.s<0?1.1:-1.1;z=z>0?5.5:-5.5;yaw=0;theme();fillCoach(G.st)}
+function ridePos(){const r=G.ride,t=now()-r.n*HEAD;const k=Math.floor(t/CYC),ph=t-k*CYC;return{k,ph,open:ph<DWELL,name:stName(r.s,r.d,k),next:SV[r.s].loop||k<SV[r.s].st.length-1?stName(r.s,r.d,k+1):null}}
+function alight(){const p=ridePos(),r=G.ride;enterStation(p.name,r.s);x=(r.d?1:-1)*4.2;z=-6;yaw=r.d?Math.PI/2:-Math.PI/2}
+
+function newTrip(){const c=card('Plan your journey','');const nm=document.createElement('input');nm.placeholder='Your name';nm.maxLength=12;nm.value=G.name;nm.setAttribute('aria-label','Your name');c.append(nm);
+ const a=picker(c,'Start station',G.st),b=picker(c,'Destination',G.dest);const p=c.querySelector('p');
+ btn(c,'Edit my avatar',()=>{G.name=nm.value.trim().slice(0,12);G.st=a.value;G.dest=b.value;avatarMenu(newTrip)});
+ const show=()=>p.textContent=a.value===b.value?'Pick two different stations.':plan(a.value,b.value)+`\nToken: about ₹${fare(a.value,b.value)}`;a.onchange=b.onchange=show;show();
+ btn(c,'Go to the station',()=>{if(a.value===b.value)return;G.name=nm.value.trim().slice(0,12)||'Yatri';keep();G.dest=b.value;G.from=a.value;G.ticket=false;G.checked=false;G.t0=now();if(G.money<64)G.money=500;
+  const first=legs(route(a.value,b.value))[0];x=0;z=31;yaw=0;pitch=0;enterStation(first.from,first.s);close();announce('Welcome to '+first.from+' metro station. Buy your token at the counter on the left.')},true);
+ if(G.t0){const v=btn(c,'Voice announcements: '+(G.voice?'on':'off'),()=>{G.voice=!G.voice;v.textContent='Voice announcements: '+(G.voice?'on':'off')});btn(c,'Back',close)}}
+function arrived(){G.trips++;keep();const m=Math.round(now()-G.t0);saveTrip(G.from,G.dest,m);const c=card('You reached '+G.dest,`Time: ${Math.floor(m/60)} min ${m%60} s\nTrips completed: ${G.trips}`);G.t0=0;
+ btn(c,'New journey',()=>{G.st=G.dest;G.dest=ALL[Math.random()*ALL.length|0];newTrip()},true)}
+
+/* ---------- friends ---------- */
+const COL=['#ff7043','#29b6f6','#66bb6a','#ab47bc','#ffca28','#ec407a'];const myCol=COL[Math.random()*COL.length|0];
+let room=null,peers=[],say='',sayT=0,sent=0;
+function share(){if(!room||!G.name)return;const p={n:G.name,c:myCol,w:G.where,st:G.where==='train'?ridePos().name:G.st,s:G.where==='train'?G.ride.s:G.sv,x:+x.toFixed(1),z:+z.toFixed(1),m:say,a:AV};
+ if(G.where==='train'){p.d=G.ride.d;const c=SV[p.s].loop?Math.round(SV[p.s].st.length*CYC/HEAD):0;p.id=c?((G.ride.n%c)+c)%c:G.ride.n}room.presence(p).catch(()=>{})}
+/* ---------- sign-in and live players (Firebase) ---------- */
+let user=null,db=null;
+function fail(m){card('Something went wrong',m)}
+function connect(){const ref=db.ref('presence/'+user.uid);let lastJson='',lastAt=0,mine=null;
+ db.ref('.info/connected').on('value',v=>{if(!v.val())return;ref.onDisconnect().remove().then(()=>{if(mine)ref.set(mine)})});
+ room={presence(p){const j=JSON.stringify(p),t=Date.now();mine=p;if(j===lastJson||t-lastAt<200)return Promise.resolve();lastJson=j;lastAt=t;return ref.set(p)}};
+ db.ref('presence').on('value',snap=>{peers=Object.entries(snap.val()||{}).filter(([id,p])=>id!==user.uid&&p&&typeof p.st==='string'&&SV[p.s]).map(([id,p])=>({peer:id,presence:p}))},()=>{peers=[];toast('Could not load other players. Check the database rules.')})}
+function saveTrip(from,to,secs){if(!user)return;db.ref('trips/'+user.uid).push({from,to,secs,at:firebase.database.ServerValue.TIMESTAMP});
+ db.ref('stats/'+user.uid).set({name:G.name,trips:G.trips,at:firebase.database.ServerValue.TIMESTAMP}).catch(()=>{})}
+function signIn(){const auth=firebase.auth();db=firebase.database();
+ auth.onAuthStateChanged(u=>{if(!u){const c=card('Delhi Metro Journey','Sign in with your Gmail account to play.\nOther players will see your game name and where you are in the game.');
+    btn(c,'Sign in with Google',()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>toast('Sign-in failed: '+e.code)),true);return}
+  if(user)return;user=u;if(!G.name)G.name=(u.displayName||'Yatri').split(' ')[0].slice(0,12);
+  db.ref('stats/'+u.uid+'/trips').once('value').then(v=>{G.trips=v.val()||0}).catch(()=>{}).then(()=>{connect();newTrip()})})}
+
+function together(p){const q=p.presence;if(q.w!==G.where||q.s!==(G.where==='train'?G.ride.s:G.sv))return false;if(G.where==='hall')return q.st===G.st;
+ const c=SV[q.s].loop?Math.round(SV[q.s].st.length*CYC/HEAD):0;return q.d===G.ride.d&&q.id===(c?((G.ride.n%c)+c)%c:G.ride.n)}
+function syncFriends(){const seen=new Set();peers.filter(together).forEach(p=>{const q=p.presence;seen.add(p.peer);let o=friendObjs.get(p.peer);
+  if(!o){o=new THREE.Group();o.userData.av=String(q.a);o.add(human(q.a));const l=sign(1.5,.5,300,100);l.position.y=2.25;o.add(l);o.userData.l=l;friendObjs.set(p.peer,o)}
+  if(o.userData.av!==String(q.a)){o.userData.av=String(q.a);disposeTree(o.children[0]);o.remove(o.children[0]);const f=human(q.a);o.add(f);o.children.unshift(o.children.pop())}
+  const parent=G.where==='train'?coach:hall;if(o.parent!==parent){parent.add(o);o.position.set(+q.x||0,0,+q.z||0)}
+  o.position.x+=((+q.x||0)-o.position.x)*.2;o.position.z+=((+q.z||0)-o.position.z)*.2;
+  const msg=String(q.m||'').slice(0,28);write(o.userData.l,msg?[String(q.n).slice(0,12),msg]:[String(q.n).slice(0,12)],'#101828');o.userData.l.rotation.y=Math.atan2(x-o.position.x,z-o.position.z)});
+ friendObjs.forEach((o,k)=>{if(!seen.has(k)){o.parent&&o.parent.remove(o);friendObjs.delete(k)}})}
+$('friendsB').onclick=()=>{const c=card('Friends',!room?'Friends are not connected in this view.':peers.length?'':'No friends are playing right now. Send them this website’s link.');
+ peers.forEach(p=>{const q=p.presence,n=String(q.n).slice(0,12),st=String(q.st);if(!ALL.includes(st))return;btn(c,`${n}: ${q.w==='train'?'on a train near':'at'} ${st} (${SV[q.s].name}). Go to them`,()=>{G.dest=st;close();toast('Destination set to '+st)})});
+ if(room)['Where are you?','Wait for me','Meet at Rajiv Chowk','Get in this train'].forEach(t=>btn(c,'Say: '+t,()=>{say=t;sayT=now();share();close()}));
+ btn(c,'Close',close,true);btn(c,'Sign out',()=>db.ref('presence/'+user.uid).remove().then(()=>firebase.auth().signOut()).then(()=>location.reload()))};
+$('menuB').onclick=()=>{const here=G.where==='train'?ridePos().name:G.st;const c=card('Your route',`From ${here} to ${G.dest}\n\n${here===G.dest?'You are at your destination. Walk to the exit.':plan(here,G.dest)}`);btn(c,'Continue',close,true);btn(c,'Plan a new journey',newTrip)};
+
+/* ---------- input ---------- */
+let jx=0,jy=0,pid=null,look=null;const keys={};
+function stopInput(){jx=jy=0;pid=null;look=null;$('knob').style.transform='';for(const k in keys)delete keys[k]}
+const joy=$('joy');
+function move(e){const r=joy.getBoundingClientRect();let a=(e.clientX-r.left-r.width/2)/40,b=(e.clientY-r.top-r.height/2)/40;const l=Math.hypot(a,b);if(l>1){a/=l;b/=l}jx=a;jy=b;$('knob').style.transform=`translate(${a*36}px,${b*36}px)`}
+joy.onpointerdown=e=>{pid=e.pointerId;joy.setPointerCapture(pid);sit=false;move(e)};joy.onpointermove=e=>{if(e.pointerId===pid)move(e)};joy.onpointerup=joy.onpointercancel=stopInput;
+const cv=$('c');cv.onpointerdown=e=>{look=[e.pointerId,e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!look||e.pointerId!==look[0])return;yaw+=(e.clientX-look[1])*.006;pitch=Math.max(-.7,Math.min(.7,pitch+(e.clientY-look[2])*.004));look=[look[0],e.clientX,e.clientY]};
+cv.onpointerup=cv.onpointercancel=()=>look=null;
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;keys[e.key.toLowerCase()]=1;if(e.key==='e'&&!paused&&action)action[1]()});
+addEventListener('keyup',e=>delete keys[e.key.toLowerCase()]);
+
+let action=null;$('act').onclick=()=>action&&action[1]();
+function walk(dt){if(freeze>0){freeze-=dt;return}
+ let f=-jy+(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0),s=jx+(keys.d?1:0)-(keys.a?1:0);
+ f*=squeeze(x,z);s*=squeeze(x,z);
+ if(keys.arrowleft)yaw+=2*dt;if(keys.arrowright)yaw-=2*dt;if(sit)return;
+ let nx=x+(-Math.sin(yaw)*f+Math.cos(yaw)*s)*4.5*dt,nz=z+(-Math.cos(yaw)*f-Math.sin(yaw)*s)*4.5*dt;
+ if(G.where==='train'){x=Math.max(-1.15,Math.min(1.15,nx));z=Math.max(-10.5,Math.min(10.5,nz));return}
+ nx=Math.max(nz>14.8?-11.4:-5.6,Math.min(nz>14.8?11.4:5.6,nx));nz=Math.max(-29,Math.min(33.5,nz));
+ if(z>14.8&&nz<=14.8&&Math.abs(nx)>5.6)nz=14.8;
+ /* security: only through the frame */
+ if((z-22.5)*(nz-22.5)<=0&&z!==nz){if(Math.abs(nx)>.85)nz=z;else if(!G.checked&&nz<z){G.checked=true;freeze=2;toast('Security check… bag scanned')}}
+ /* fare gates */
+ if((z-18)*(nz-18)<=0&&z!==nz){if(!G.ticket){nz=z;toast('Gate closed. Buy a token first.')}else if(Math.abs(nx)>6.5)nz=z}
+ x=nx;z=nz;
+ if(z<-28&&otherLines().length){z=-27;changeMenu()}}
+
+function update(dt){
+ action=null;let guide='';
+ const L=legs(route(G.where==='train'?ridePos().name:G.st,G.dest));
+ if(G.where==='hall'){
+  const leg=L[0];
+  if(G.st===G.dest)guide='Destination! Walk to the green EXIT sign.';
+  else if(!G.ticket)guide='Buy a token at the ticket counter.';
+  else if(leg&&(leg.s!==G.sv||leg.from!==G.st))guide=`Change to the ${SV[leg.s].name} Line: walk to the far end.`;
+  else if(leg)guide=`Platform ${leg.d+1}, towards ${towards(leg.s,leg.d,G.st)}`;
+  const info=[];
+  trains.forEach(t=>{const d=t.userData.d,ok=hasDir(G.sv,d,G.st);let open=false;
+   if(ok){const k=kOf(G.sv,d,G.st),n=nextTrain(k),dtA=arrival(n,k)-now();
+    open=dtA<=0&&dtA>-DWELL+1.5;t.visible=dtA<6;
+    t.position.z=dtA>0?dtA*dtA*2.2:0;
+    info.push(`P${d+1} ${dtA>0?Math.ceil(dtA)+' s':'at platform'}`)}else t.visible=false;
+   const u=t.userData;u.open+=((open?1:0)-u.open)*Math.min(1,dt*5);u.dr.forEach(l=>l.position.z=l.userData.z+l.userData.h*u.open*.7);
+   if(open&&G.ticket&&(u.s*x)>4.2&&z<13)action=['Board train',()=>board(t)]});
+  if(z>24&&x<-4&&!G.ticket&&G.st!==G.dest)action=[`Buy token ₹${fare(G.st,G.dest)}`,()=>{G.money-=fare(G.st,G.dest);G.ticket=true;toast('Token bought. Go through security.')}];
+  if(z>30&&G.st===G.dest&&G.t0)action=['Exit station',arrived];
+  $('where').textContent=G.st+' · '+SV[G.sv].name+' Line';
+  $('info').textContent=`${info.join(' · ')}  |  ₹${G.money}  |  To: ${G.dest}`;
+ }else{
+  const r=G.ride,p=ridePos(),end=!p.next;
+  if(p.k!==r.last){if(r.last>=0)fillCoach(p.name);r.last=p.k;if(p.k>kOf(r.s,r.d,p.name)-1)announce(`This is ${p.name}.`+(p.name===G.dest?' Get off here.':''))}
+  if(!p.open&&r.open){announce('Next station is '+p.next+'.')}
+  r.open=p.open;
+  if(end&&p.ph>DWELL-2){alight();toast('Last station. Everyone gets off.');return}
+  doorsIn.forEach(l=>{const want=p.open&&p.ph<DWELL-1?1:0;l.position.z+=(l.userData.z+l.userData.h*want*.75-l.position.z)*Math.min(1,dt*5)});
+  const run=p.open?0:Math.sin((p.ph-DWELL)/HOP*Math.PI);
+  tunnel.forEach(m=>{m.visible=!p.open;m.position.z+=run*26*dt;if(m.position.z>30)m.position.z-=60});
+  outSign.forEach(m=>{m.visible=p.open;write(m,[p.name],'#e9e7df','#14213d')});
+  stripSign.forEach(m=>write(m,[p.open?'Now: '+p.name:'Next: '+p.next,SV[r.s].name+' Line · towards '+towards(r.s,r.d,p.name)],'#0c0f16',SV[r.s].col==='#1e73d8'?'#8cc4ff':'#ffd23f'));
+  const near=Math.abs(Math.abs(z)-5.5)<1.6;
+  if(p.open&&p.ph<DWELL-1)action=[near?'Get off':'Get off (walk to a door)',()=>{if(Math.abs(Math.abs(z)-5.5)<1.6)alight();else toast('Walk to a door first')}];
+  else action=[sit?'Stand up':'Take a seat',()=>{sit=!sit;if(sit){x=x<0?-1.15:1.15;z=Math.max(-2.5,Math.min(2.5,z));yaw=x<0?-Math.PI/2:Math.PI/2}else x*=.7}];
+  const leg=L[0];
+  guide=p.name===G.dest&&p.open?'Your station. Get off now!':leg&&leg.s===r.s&&leg.d===r.d?`Ride ${leg.stops} more to ${leg.to}`:p.open?'Get off here to change.':'Get off at the next station.';
+  $('where').textContent=(p.open?'At ':'To ')+(p.open?p.name:p.next);
+  $('info').textContent=`${SV[r.s].name} Line  |  To: ${G.dest}`;
+ }
+ $('guide').textContent=guide;
+ const a=$('act');a.hidden=!action;if(action&&a.textContent!==action[0])a.textContent=action[0]}
+
+let last=performance.now(),hudT=0;
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;
+ if(!paused)walk(dt);
+ moveCrowd(dt);
+ /* trains keep running while a menu is open */
+ update(dt);
+ if(say&&now()-sayT>6)say='';
+ if(t-sent>150){sent=t;share()}
+ hall.visible=G.where==='hall';coach.visible=G.where==='train';
+ syncFriends();
+ cam.position.set(x,sit?1.25:1.65,z);cam.rotation.set(pitch,yaw,0);R.render(scene,cam);requestAnimationFrame(loop)}
+
+if(!window.THREE)card('Could not load the game','The 3D library did not load. Check your internet and reopen the page.');
+else try{init3D();enterStation(G.st,G.sv);if(typeof firebaseConfig==='undefined'||firebaseConfig.apiKey.startsWith('PASTE'))fail('Setup is not finished. Paste your Firebase settings into firebase-config.js.');else{firebase.initializeApp(firebaseConfig);signIn()}requestAnimationFrame(loop)}catch(e){card('Cannot start 3D',"This browser couldn't start 3D graphics. Try Chrome or update your browser.");console.error(e)}
+</script>
+</body></html>

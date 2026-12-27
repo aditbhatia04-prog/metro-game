@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Metro Journey Dashboard</title>
+<style>
+body{margin:0;background:#0b0e14;color:#f3f5fa;font:15px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+h1{font-size:22px;border-top:6px solid #ffd23f;padding-top:12px}h2{font-size:17px;margin:24px 0 6px}
+a,button{font:600 15px system-ui;color:#14110a;background:#ffd23f;border:0;border-radius:10px;padding:10px 16px;text-decoration:none;display:inline-block;cursor:pointer}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tiles div{background:#161c29;border-radius:10px;padding:10px;color:#a3adc2}.tiles b{display:block;font-size:24px;color:#fff}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px 8px;border-bottom:1px solid #2b344a}th{color:#a3adc2;font-weight:600}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Metro Journey Dashboard</h1>
+<p><a href="index.html">Play the game</a> <button id="login" hidden>Sign in with Google</button></p>
+<p id="msg" role="status">Loading…</p>
+<div id="data" hidden>
+<div class="tiles"><div>Online now<b id="nOn">0</b></div><div>Players<b id="nPl">0</b></div><div>Your trips<b id="nMe">0</b></div></div>
+<h2>Online now</h2><div class="wrap"><table id="online"></table></div>
+<h2>Leaderboard</h2><div class="wrap"><table id="board"></table></div>
+<h2>Your last 10 trips</h2><div class="wrap"><table id="mine"></table></div>
+</div></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+const $=id=>document.getElementById(id),msg=t=>$('msg').textContent=t;
+function table(id,head,rows){const t=$(id);t.textContent='';[head,...(rows.length?rows:[['Nothing yet']])].forEach((r,i)=>{const tr=t.insertRow();r.forEach(v=>{const c=document.createElement(i?'td':'th');c.textContent=v;tr.append(c)})})}
+if(!window.firebase||typeof firebaseConfig==='undefined'||firebaseConfig.apiKey.startsWith('PASTE'))msg('Setup is not finished. Paste your Firebase settings into firebase-config.js.');
+else{firebase.initializeApp(firebaseConfig);const auth=firebase.auth(),db=firebase.database();let started=false;
+ $('login').onclick=()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>msg('Sign-in failed: '+e.code));
+ auth.onAuthStateChanged(u=>{$('login').hidden=!!u;if(!u){msg('Sign in to see the dashboard.');return}if(started)return;started=true;msg('');$('data').hidden=false;
+  const err=()=>msg('Could not read the data. Check the database rules.');
+  db.ref('presence').on('value',s=>{const l=Object.values(s.val()||{});$('nOn').textContent=l.length;table('online',['Player','Station','Where'],l.map(p=>[String(p.n),String(p.st),p.w==='train'?'On a train':'In the station']))},err);
+  db.ref('stats').on('value',s=>{const l=Object.values(s.val()||{}).sort((a,b)=>b.trips-a.trips);$('nPl').textContent=l.length;table('board',['Rank','Player','Trips'],l.slice(0,20).map((p,i)=>[i+1,String(p.name),p.trips]))},err);
+  db.ref('stats/'+u.uid+'/trips').on('value',s=>$('nMe').textContent=s.val()||0,err);
+  db.ref('trips/'+u.uid).limitToLast(10).on('value',s=>{const l=Object.values(s.val()||{}).reverse();table('mine',['From','To','Time'],l.map(t=>[String(t.from),String(t.to),Math.floor(t.secs/60)+' min '+t.secs%60+' s']))},err)})}
+</script></body></html>
