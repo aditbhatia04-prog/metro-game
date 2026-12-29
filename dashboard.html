@@ -30,7 +30,7 @@ function table(id,head,rows){const t=$(id);t.textContent='';[head,...(rows.lengt
 if(!window.firebase||!window.FIREBASE_CONFIG||FIREBASE_CONFIG.apiKey.startsWith('PASTE'))msg('Setup is not finished. Paste your Firebase settings into firebase-config.js.');
 else{firebase.initializeApp(FIREBASE_CONFIG);const auth=firebase.auth(),db=firebase.database();let started=false;
  $('login').onclick=()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>msg('Sign-in failed: '+e.code));
- auth.onAuthStateChanged(u=>{$('login').hidden=!!u;if(!u){msg('Sign in to see the dashboard.');return}if(started)return;started=true;msg('');$('data').hidden=false;
+ auth.onAuthStateChanged(u=>{$('login').hidden=!!u&&!u.isAnonymous;if(!u){msg('Sign in to see the dashboard.');return}if(started){location.reload();return}started=true;msg('');$('data').hidden=false;
   const err=()=>msg('Could not read the data. Check the database rules.');
   let skew=0;db.ref('.info/serverTimeOffset').on('value',s=>skew=s.val()||0);
   db.ref('players').on('value',s=>{const l=Object.values(s.val()||{}).filter(p=>!p.t||Date.now()+skew-p.t<20000);$('nOn').textContent=l.length;table('online',['Player','Station','Where'],l.map(p=>[String(p.n),String(p.st),p.w==='train'?'On a train':'In the station']))},err);

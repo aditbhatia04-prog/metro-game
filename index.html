@@ -110,7 +110,8 @@ const hi=n=>HI[n]||n;
 const LHI={R:'रेड',Y:'येलो',B:'ब्लू',G:'ग्रीन',V:'वायलेट',P:'पिंक',M:'मैजेंटा',O:'एयरपोर्ट एक्सप्रेस',E:'ग्रे'};
 /* ---------- shared train clock ---------- */
 const HEAD=50,HOP=22,DWELL=20,CYC=HOP+DWELL;
-const now=()=>Date.now()/1000;
+let skew=0;
+const now=()=>(Date.now()+skew)/1000;
 const nextTrain=k=>Math.ceil((now()-DWELL-k*CYC)/HEAD);
 const arrival=(n,k)=>n*HEAD+k*CYC;
 
@@ -576,12 +577,13 @@ $('fsB').onclick=fullscreen;$('upB').onclick=()=>$('rot').style.display='none';
 
 /* ---------- friends ---------- */
 const COL=['#ff7043','#29b6f6','#66bb6a','#ab47bc','#ffca28','#ec407a'],myCol=COL[Math.random()*COL.length|0];
-let room=null,peers=[],say='',sayT=0,skew=0;
+let room=null,peers=[],say='',sayT=0;
 const fresh=p=>!p.presence.t||Date.now()+skew-p.presence.t<20000;
 const ringId=(sv,n)=>{const c=SV[sv].loop?Math.round(SV[sv].st.length*CYC/HEAD):0;return c?((n%c)+c)%c:n};
 function share(){if(!room||!G.name||!ST)return;const t=G.where==='train'?trains[G.ride.d]:null;
  const p={n:G.name,c:myCol,w:G.where,st:t?ridePos().name:G.st,s:t?G.ride.s:G.sv,x:+(t?x-t.position.x:x).toFixed(1),z:+z.toFixed(1),y:+py.toFixed(1),m:say,a:AV};
  if(t){p.d=G.ride.d;p.id=ringId(p.s,G.ride.n)}room.presence(p).catch(()=>{})}
+setInterval(share,2000);
 /* Google sign-in + friends through Firebase (used on your own website) */
 (function(){
  const cfg=window.FIREBASE_CONFIG,ok=window.firebase&&cfg&&cfg.apiKey&&!cfg.apiKey.startsWith('PASTE');
@@ -593,22 +595,24 @@ function share(){if(!room||!G.name||!ST)return;const t=G.where==='train'?trains[
  const auth=firebase.auth(),db=firebase.database();
  db.ref('.info/serverTimeOffset').on('value',s=>skew=s.val()||0);
  /* a guest is signed out, so a remembered Google login can never share the guest's name */
- $('guestB').onclick=()=>{guest=true;box.hidden=true;G.name='';fillProfile();auth.signOut().catch(()=>{})};
+ $('guestB').onclick=()=>{guest=true;box.hidden=true;G.name='';fillProfile();auth.signOut().then(()=>auth.signInAnonymously()).catch(e=>toast('Guest cannot connect to friends: '+e.code,8000))};
  const inApp=/LinkedInApp|FBAN|FBAV|Instagram|; wv\)/i.test(navigator.userAgent);
  if(inApp)msg.textContent='Google blocks sign-in inside this app. Open the link in Chrome or Safari.';
  go.onclick=()=>(guest=false,auth).signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>{msg.textContent='Sign-in failed: '+e.code});
  let off=null;
  auth.onAuthStateChanged(u=>{
   if(off){off();off=null}room=null;peers=[];saveTrip=()=>{};
-  if(guest&&u){auth.signOut().catch(()=>{});return}
+  if(guest&&u&&!u.isAnonymous){auth.signOut().catch(()=>{});return}
+  /* a remembered guest session still has to choose again on the start screen */
+  if(u&&u.isAnonymous&&!guest){box.hidden=false;return}
   if(!u){USER=null;if(!guest){G.name='';G.gender='';fillProfile();box.hidden=false}return}
-  box.hidden=true;USER=u.uid;
+  box.hidden=true;USER=u.isAnonymous?null:u.uid;
   /* trip history and leaderboard for the dashboard */
-  saveTrip=(from,to,secs)=>{const warn=()=>toast('Trip not saved: check the database rules.');
+  if(!u.isAnonymous)saveTrip=(from,to,secs)=>{const warn=()=>toast('Trip not saved: check the database rules.');
    db.ref('trips/'+u.uid).push({from,to,secs}).catch(warn);
    db.ref('stats/'+u.uid).update({name:G.name||'Yatri',trips:firebase.database.ServerValue.increment(1)}).catch(warn)};
-  let saved={};try{saved=JSON.parse(localStorage.getItem('metro-user-'+USER))||{}}catch(e){}
-  G.name=saved.name||(u.displayName||'Yatri').split(' ')[0].slice(0,12);G.gender=saved.gender||G.gender;keep();fillProfile();
+  if(!u.isAnonymous){let saved={};try{saved=JSON.parse(localStorage.getItem('metro-user-'+USER))||{}}catch(e){}
+  G.name=saved.name||(u.displayName||'Yatri').split(' ')[0].slice(0,12);G.gender=saved.gender||G.gender;keep();fillProfile()}
   const all=db.ref('players'),id=u.uid+'_'+Math.random().toString(36).slice(2,8),me=all.child(id);
   let prev='',at=0,online=false;
   const conn=db.ref('.info/connected'),onConn=s=>{online=!!s.val();if(online){me.onDisconnect().remove();prev=''}};
@@ -622,14 +626,18 @@ function share(){if(!room||!G.name||!ST)return;const t=G.where==='train'?trains[
   share();
  });
 })();
-function together(p){const q=p.presence;if(q.w!==G.where||q.s!==(G.where==='train'?G.ride.s:G.sv))return false;if(G.where==='hall')return q.st===G.st;return q.d===G.ride.d&&q.id===ringId(q.s,G.ride.n)}
+function together(p){const q=p.presence;if(q.w!==G.where)return false;
+ const sameLine=SV[q.s].l===SV[G.where==='train'?G.ride.s:G.sv].l;
+ /* token and security hall is shared by all lines; platforms are per line */
+ if(G.where==='hall')return q.st===G.st&&(sameLine||(z>22&&+q.z>22));
+ return sameLine&&q.d===G.ride.d&&q.id===ringId(q.s,G.ride.n)&&(q.s===G.ride.s||q.st===ridePos().name)}
 function syncFriends(){const seen=new Set(),ox=G.where==='train'?trains[G.ride.d].position.x:0;peers.filter(fresh).filter(together).forEach(p=>{const q=p.presence,tx=(+q.x||0)+ox,ty=+q.y||0,tz=+q.z||0;seen.add(p.peer);let o=friendObjs.get(p.peer);
   if(o&&o.userData.av!==String(q.a)){scene.remove(o);disposeTree(o);o=null}
   if(!o){o=new THREE.Group();o.userData.av=String(q.a);o.add(human(q.a));const l=sign(1.4,.46,300,100);l.position.y=2.25;o.add(l);o.userData.l=l;o.position.set(tx,ty,tz);scene.add(o);friendObjs.set(p.peer,o)}
   o.position.x+=(tx-o.position.x)*.2;o.position.y+=(ty-o.position.y)*.2;o.position.z+=(tz-o.position.z)*.2;
   const msg=String(q.m||'').slice(0,28);write(o.userData.l,msg?[String(q.n).slice(0,12),msg]:[String(q.n).slice(0,12)],'#101828');o.userData.l.rotation.y=Math.atan2(x-o.position.x,z-o.position.z)});
  friendObjs.forEach((o,k)=>{if(!seen.has(k)){scene.remove(o);disposeTree(o);friendObjs.delete(k)}})}
-$('friendsB').onclick=()=>{const live=peers.filter(fresh),c=card('Friends',!room?'Sign in with Google to see friends.':live.length?'':'No friends are playing right now. Send them the website link.');
+$('friendsB').onclick=()=>{const live=peers.filter(fresh),c=card('Friends',!room?'Not connected to friends. Check your internet, then reload the page.':live.length?'':'No friends are playing right now. Send them the website link.');
  live.forEach(p=>{const q=p.presence,n=String(q.n).slice(0,12),st=String(q.st);if(!ALL.includes(st))return;btn(c,`${n}: ${q.w==='train'?'on a train near':'at'} ${st} (${SV[q.s].name}). Go to them`,()=>{G.dest=st;close();toast('Destination set to '+st)})});
  if(room)['Where are you?','Wait for me','Meet at Rajiv Chowk','Get in this train'].forEach(t=>btn(c,'Say: '+t,()=>{say=t;sayT=now();share();close()}));
  btn(c,'Close',close,true)};
