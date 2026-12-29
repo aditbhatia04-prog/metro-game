@@ -27,12 +27,13 @@ a,button{font:600 15px system-ui;color:#14110a;background:#ffd23f;border:0;borde
 <script>
 const $=id=>document.getElementById(id),msg=t=>$('msg').textContent=t;
 function table(id,head,rows){const t=$(id);t.textContent='';[head,...(rows.length?rows:[['Nothing yet']])].forEach((r,i)=>{const tr=t.insertRow();r.forEach(v=>{const c=document.createElement(i?'td':'th');c.textContent=v;tr.append(c)})})}
-if(!window.firebase||typeof firebaseConfig==='undefined'||firebaseConfig.apiKey.startsWith('PASTE'))msg('Setup is not finished. Paste your Firebase settings into firebase-config.js.');
-else{firebase.initializeApp(firebaseConfig);const auth=firebase.auth(),db=firebase.database();let started=false;
+if(!window.firebase||!window.FIREBASE_CONFIG||FIREBASE_CONFIG.apiKey.startsWith('PASTE'))msg('Setup is not finished. Paste your Firebase settings into firebase-config.js.');
+else{firebase.initializeApp(FIREBASE_CONFIG);const auth=firebase.auth(),db=firebase.database();let started=false;
  $('login').onclick=()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>msg('Sign-in failed: '+e.code));
  auth.onAuthStateChanged(u=>{$('login').hidden=!!u;if(!u){msg('Sign in to see the dashboard.');return}if(started)return;started=true;msg('');$('data').hidden=false;
   const err=()=>msg('Could not read the data. Check the database rules.');
-  db.ref('presence').on('value',s=>{const l=Object.values(s.val()||{});$('nOn').textContent=l.length;table('online',['Player','Station','Where'],l.map(p=>[String(p.n),String(p.st),p.w==='train'?'On a train':'In the station']))},err);
+  let skew=0;db.ref('.info/serverTimeOffset').on('value',s=>skew=s.val()||0);
+  db.ref('players').on('value',s=>{const l=Object.values(s.val()||{}).filter(p=>!p.t||Date.now()+skew-p.t<20000);$('nOn').textContent=l.length;table('online',['Player','Station','Where'],l.map(p=>[String(p.n),String(p.st),p.w==='train'?'On a train':'In the station']))},err);
   db.ref('stats').on('value',s=>{const l=Object.values(s.val()||{}).sort((a,b)=>b.trips-a.trips);$('nPl').textContent=l.length;table('board',['Rank','Player','Trips'],l.slice(0,20).map((p,i)=>[i+1,String(p.name),p.trips]))},err);
   db.ref('stats/'+u.uid+'/trips').on('value',s=>$('nMe').textContent=s.val()||0,err);
   db.ref('trips/'+u.uid).limitToLast(10).on('value',s=>{const l=Object.values(s.val()||{}).reverse();table('mine',['From','To','Time'],l.map(t=>[String(t.from),String(t.to),Math.floor(t.secs/60)+' min '+t.secs%60+' s']))},err)})}

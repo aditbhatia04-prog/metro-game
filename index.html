@@ -116,7 +116,7 @@ const arrival=(n,k)=>n*HEAD+k*CYC;
 
 /* ---------- state ---------- */
 let G={name:'',gender:'',st:'Rajiv Chowk',sv:1,dest:'Hauz Khas',ticket:false,checked:false,money:500,trips:0,where:'hall',ride:null,t0:0,voice:true,hq:true};
-let USER=null;
+let USER=null,saveTrip=()=>{};
 let x=0,z=41,yaw=0,pitch=0,py=0,sit=false,run=false,paused=true,freeze=0,shift={x:0,z:0};
 try{const s=JSON.parse(localStorage.getItem('metro-journey'));if(s)G.trips=s.trips|0}catch(e){}
 const keep=()=>{try{localStorage.setItem('metro-journey',JSON.stringify({trips:G.trips}));if(USER)localStorage.setItem('metro-user-'+USER,JSON.stringify({name:G.name,gender:G.gender}))}catch(e){}};
@@ -556,7 +556,7 @@ function avatarMenu(back){const c=card('Your avatar','');const cv2=document.crea
  let fig;const draw=()=>{if(!pr)return;if(fig){sc.remove(fig);disposeTree(fig)}fig=human(AV);fig.rotation.y=.45;sc.add(fig);pr.render(sc,ca)};
  PARTS.forEach(([name,opts],i)=>{const lb=document.createElement('label');lb.textContent=name;const se=document.createElement('select');opts.forEach((o,j)=>se.add(new Option(o,j,false,AV[i]===j)));se.onchange=()=>{AV[i]=+se.value;draw()};lb.append(se);c.append(lb)});
  btn(c,'Save avatar',()=>{try{localStorage.setItem('metro-avatar',JSON.stringify(AV))}catch(e){}if(pr){pr.dispose();pr.forceContextLoss()}share();back()},true);draw()}
-function startAt(name,dest){const first=legs(route(name,dest))[0];G.st=name;G.sv=first.s;G.dest=dest;G.where='hall';G.ride=null;G.ticket=false;G.checked=false;G.t0=now();sit=false;shift={x:0,z:0};x=0;z=41;yaw=0;pitch=0;py=UP;buildStation(name,first.s);resetTrains();called={}}
+function startAt(name,dest){G.from=name;const first=legs(route(name,dest))[0];G.st=name;G.sv=first.s;G.dest=dest;G.where='hall';G.ride=null;G.ticket=false;G.checked=false;G.t0=now();sit=false;shift={x:0,z:0};x=0;z=41;yaw=0;pitch=0;py=UP;buildStation(name,first.s);resetTrains();called={}}
 function newTrip(){const c=card('Plan your journey',''),nm=document.createElement('input');nm.placeholder='Your name';nm.maxLength=12;nm.value=G.name;nm.setAttribute('aria-label','Your name');nm.className='wide';nm.id='nameI';nm.oninput=()=>G.name=nm.value.trim().slice(0,12);c.append(nm);
  const gn=document.createElement('select');gn.id='genI';gn.className='wide';gn.setAttribute('aria-label','Gender (required)');[['','Select gender (required)'],['m','Male'],['f','Female']].forEach(([v,t])=>gn.add(new Option(t,v,false,G.gender===v)));gn.onchange=()=>G.gender=gn.value;c.append(gn);
  const a=picker(c,'Start station',G.st),b=picker(c,'Destination',G.dest),p=c.querySelector('p');
@@ -565,7 +565,7 @@ function newTrip(){const c=card('Plan your journey',''),nm=document.createElemen
   announce(`${hi(a.value)} मेट्रो स्टेशन में आपका स्वागत है।`,`Welcome to ${a.value} metro station.`)},true);
  btn(c,'Edit my avatar',()=>{G.name=nm.value.trim().slice(0,12);if(!G.t0){G.st=a.value;G.dest=b.value}avatarMenu(newTrip)});
  if(G.t0)btn(c,'Back',close)}
-function arrived(){G.trips++;keep();const m=Math.round(now()-G.t0),c=card('You reached '+G.dest,`Time: ${Math.floor(m/60)} min ${m%60} s\nTrips completed: ${G.trips}`);G.t0=0;
+function arrived(){G.trips++;keep();const m=Math.round(now()-G.t0);saveTrip(G.from,G.dest,m);const c=card('You reached '+G.dest,`Time: ${Math.floor(m/60)} min ${m%60} s\nTrips completed: ${G.trips}`);G.t0=0;
  btn(c,'New journey',()=>{G.st=G.dest;let d=G.st;while(d===G.st)d=ALL[Math.random()*ALL.length|0];G.dest=d;newTrip()},true)}
 function settings(){const c=card('Settings','Left side of the screen: walk. Right side: look around. Keyboard: WASD, Shift to run, E for the action.');
  const v=btn(c,'Voice announcements: '+(G.voice?'on':'off'),()=>{G.voice=!G.voice;if(!G.voice)try{speechSynthesis.cancel()}catch(e){}v.textContent='Voice announcements: '+(G.voice?'on':'off')});
@@ -599,10 +599,14 @@ function share(){if(!room||!G.name||!ST)return;const t=G.where==='train'?trains[
  go.onclick=()=>(guest=false,auth).signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>{msg.textContent='Sign-in failed: '+e.code});
  let off=null;
  auth.onAuthStateChanged(u=>{
-  if(off){off();off=null}room=null;peers=[];
+  if(off){off();off=null}room=null;peers=[];saveTrip=()=>{};
   if(guest&&u){auth.signOut().catch(()=>{});return}
   if(!u){USER=null;if(!guest){G.name='';G.gender='';fillProfile();box.hidden=false}return}
   box.hidden=true;USER=u.uid;
+  /* trip history and leaderboard for the dashboard */
+  saveTrip=(from,to,secs)=>{const warn=()=>toast('Trip not saved: check the database rules.');
+   db.ref('trips/'+u.uid).push({from,to,secs}).catch(warn);
+   db.ref('stats/'+u.uid).update({name:G.name||'Yatri',trips:firebase.database.ServerValue.increment(1)}).catch(warn)};
   let saved={};try{saved=JSON.parse(localStorage.getItem('metro-user-'+USER))||{}}catch(e){}
   G.name=saved.name||(u.displayName||'Yatri').split(' ')[0].slice(0,12);G.gender=saved.gender||G.gender;keep();fillProfile();
   const all=db.ref('players'),id=u.uid+'_'+Math.random().toString(36).slice(2,8),me=all.child(id);
