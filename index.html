@@ -233,19 +233,46 @@ function partGeos(){if(PG)return PG;
   face:meld([].concat(...[-1,1].map(k=>[[ball(.021),[k*.042,1.678,.101],'#ffffff',[1.15,.7,.55]],[ball(.0105),[k*.042,1.678,.113],'#24140c'],
      [box(.047,.01,.012),[k*.043,1.708,.108],'#1c110b',null,[0,k*.3,-k*.07]]]),
     [[box(.048,.011,.012),[0,1.595,.108],'#a9474a'],[box(.036,.008,.011),[0,1.584,.105],'#c25f62']])),
-  hair0:meld([[cap(.126,1.62),[0,1.67,-.008],null,[.97,1.1,1.02],[-.52,0,0]]]),
-  hair1:meld([[cap(.13,1.68),[0,1.67,-.01],null,[1,1.1,1.04],[-.48,0,0]],[box(.215,.33,.07),[0,1.53,-.092]],[ball(.108,10,6),[0,1.4,-.092],null,[1,.55,.32]],
-    [box(.036,.25,.1),[-.108,1.57,-.022]],[box(.036,.25,.1),[.108,1.57,-.022]]]),
-  hair2:meld([[cap(.142,1.6),[0,1.705,-.008],null,[1,1,1.05],[-.2,0,0]],[ball(.075,10,8),[0,1.8,.01],null,[1.5,.75,1.3]],
-    [new THREE.TorusGeometry(.122,.026,6,18),[0,1.74,-.008],'#cccccc',[1,1.07,1],[1.37,0,0]]]),
-  hair3:meld([[cap(.13,1.45),[0,1.695,-.006],null,[.98,1,1.03],[-.12,0,0]],[box(.15,.014,.1),[0,1.728,.158],'#bbbbbb',null,[.12,0,0]]]),
-  hair4:meld([[cap(.128,1.66),[0,1.67,-.008],null,[.99,1.1,1.03],[-.5,0,0]],[ball(.058),[0,1.68,-.138]],[cyl(.045,.012,.29,7),[0,1.52,-.16],null,null,[.22,0,0]]]),
+  hair0:hairShell({lift:.016,front:.95,side:1.45,back:2.05,part:1}),
+  hair1:joinGeo(hairShell({lift:.014,front:.92,side:1.75,back:2.2,part:1}),curtain()),
+  hair2:turban(),
+  hair3:joinGeo(hairShell({lift:.004,front:1.0,side:1.5,back:2.05}),
+    meld([[cap(.133,1.36),[0,1.697,-.006],null,[.98,1,1.03],[-.14,0,0]],[new THREE.CylinderGeometry(.092,.092,.012,20,1,false,-Math.PI/2,Math.PI),[0,1.737,.098],'#bbbbbb',[1,1,.9],[.16,0,0]],[ball(.014),[0,1.832,-.022],'#bbbbbb']])),
+  hair4:joinGeo(hairShell({lift:.012,front:.93,side:1.5,back:2.05}),
+    joinGeo(meld([[new THREE.TorusGeometry(.028,.012,6,12),[0,1.7,-.135],'#c2367f']]),taper([[0,1.7,-.14],[0,1.69,-.19],[0,1.6,-.205],[0,1.48,-.18],[.012,1.39,-.165]],.04,.006))),
   thigh:meld([[cyl(.083,.062,.44,9),[0,-.215,0]],[ball(.064),[0,-.43,0]]]),
   shin:meld([[cyl(.061,.042,.4,9),[0,-.2,0]],[cyl(.045,.047,.05,8),[0,-.4,0],'#303030'],[box(.1,.07,.22),[0,-.44,.045],'#2a2a2a'],[ball(.052),[0,-.445,.15],'#2a2a2a',[1,.65,1]]]),
   upper:meld([[ball(.058),[0,-.01,0]],[cyl(.054,.042,.29,8),[0,-.145,0]]]),
   fore:meld([[ball(.041),[0,0,0]],[cyl(.038,.027,.25,8),[0,-.125,0]]].concat(hand)),
   bag:meld([[box(.26,.34,.13),[0,1.2,-.19]],[box(.2,.14,.05),[0,1.11,-.27],'#b0b0b0'],[box(.035,.3,.02),[-.11,1.3,.125],'#909090'],[box(.035,.3,.02),[.11,1.3,.125],'#909090']])};
  return PG}
+/* ---------- hair: a shaped shell with a real hairline and strand shading ---------- */
+function surface(nu,nv,fn){const pos=[],col=[],idx=[];
+ for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){const[px,py,pz,k]=fn(i/nu,j/nv);pos.push(px,py,pz);col.push(k,k,k)}
+ for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const a=j*(nu+1)+i,b=a+1,c=a+nu+1,d=c+1;idx.push(a,c,b,b,c,d)}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();
+ const out=g.toNonIndexed();g.dispose();return out}
+function joinGeo(a,b){const g=new THREE.BufferGeometry();['position','normal','color'].forEach(k=>g.setAttribute(k,new THREE.Float32BufferAttribute([...a.attributes[k].array,...b.attributes[k].array],3)));return g}
+const strand=(a,t)=>.9+.16*Math.sin(a*29+t*4)*Math.sin(a*11-t*7)+.08*Math.sin(a*53+t*2);
+const smooth=t=>t*t*(3-2*t);
+function hairShell(o){return surface(56,16,(u,v)=>{const a=(u-.5)*Math.PI*2,w=Math.abs(a),
+  edge=(w<1.57?o.front+(o.side-o.front)*smooth(w/1.57):o.side+(o.back-o.side)*smooth((w-1.57)/1.57))+.035*Math.sin(a*17)*(w<1?1:.4),
+  th=Math.max(.001,v*edge),k=strand(a,th),
+  puff=o.lift*Math.max(0,Math.cos(th))+(o.part?.01*Math.max(0,Math.sin(a*.9+.9))*Math.max(0,1-th):0),
+  r=1+(v>.99?.005:(.07+puff/.12)*Math.min(1,(1-v)*5+.25))+.014*(k-.9)*(v<.99);
+ return[.1097*r*Math.sin(th)*Math.sin(a),1.655+.1333*r*Math.cos(th),.1156*r*Math.sin(th)*Math.cos(a),k]})}
+/* long hair falling behind the shoulders; drawn from both sides */
+function curtain(){const f=flip=>surface(28,12,(u,v)=>{const q=flip?1-u:u,a=Math.PI*(.5+q),k=strand(a*1.4,v),
+   w=.118+.022*Math.sin(v*Math.PI*.8)-.035*v*v*v,in_=flip?.008:0;
+  return[(w-in_)*Math.sin(a),1.68-.31*v-.018*Math.sin(q*Math.PI)*v*v+.012*Math.sin(a*19)*v*v*v,-.012+(w*1.12-in_)*Math.cos(a)-.012*v,k*(flip?.7:1)]});
+ return joinGeo(f(false),f(true))}
+function taper(pts,r0,r1){const c=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(...p))),F=c.computeFrenetFrames(20,false);
+ return surface(12,20,(u,v)=>{const i=Math.round(v*20),p=c.getPointAt(v),a=u*Math.PI*2,r=(r0+(r1-r0)*v*v)*(1+.25*Math.sin(v*Math.PI)),N=F.normals[i],B=F.binormals[i];
+  return[p.x+r*(Math.cos(a)*N.x+Math.sin(a)*B.x),p.y+r*(Math.cos(a)*N.y+Math.sin(a)*B.y),p.z+r*(Math.cos(a)*N.z+Math.sin(a)*B.z),strand(a,v*3)]})}
+/* turban wound in folds that cross above the forehead */
+function turban(){return surface(64,22,(u,v)=>{const a=(u-.5)*Math.PI*2,th=Math.max(.001,v*(1.28+.34*(1-Math.cos(a))/2)),
+  fold=Math.abs(Math.sin(th*11+(a<0?-a:a)*1.6)),r=1.12+.16*Math.sin(Math.min(1,v*1.3)*Math.PI*.7)+.045*fold*(v<.98),rr=v>.99?1.02:r;
+ return[.1097*rr*Math.sin(th)*Math.sin(a),1.668+.138*rr*Math.cos(th),-.006+.118*rr*Math.sin(th)*Math.cos(a),.82+.22*fold]})}
 /* a person's colours and build */
 function lookFor(female){const r=Math.random;const f=female===undefined?r()<.42:female;
  const hs=f?(r()<.55?1:4):(r()<.78?0:r()<.5?2:3),hc=r()<.82?0:1+(r()*3|0);
@@ -266,8 +293,8 @@ function pose(q,set){const l=q.look,h=l.h,sit=q.sit,amp=q.amp||0,ph=q.ph||0,sw=M
   joint(_a,_up,k*.232,1.385,0,sit?-.35:k*sw*.45+idle*.04*k,k*.09);set('upper',i,_a);joint(_b,_a,0,-.29,0,sit?-.9:-.14-amp*.25);set('fore',i,_b)})}
 const bodyMat=(c,o)=>mat(c,.75,0,Object.assign({vertexColors:true},o||{}));
 /* a single figure as a Group: friends, staff and the avatar preview */
-function human(av,look){const G3=partGeos(),grp=new THREE.Group(),l=look||avLook(av),meshes={};
- const q={look:l,x:0,y:0,z:0,r:0};
+function human(av,look,sitting){const G3=partGeos(),grp=new THREE.Group(),l=look||avLook(av),meshes={};
+ const q={look:l,x:0,y:0,z:0,r:0,sit:!!sitting};
  const apply=()=>{Object.values(meshes).forEach(m=>m.visible=false);pose(q,(part,i,m)=>{const key=part+i;let o=meshes[key];if(!o){o=meshes[key]=new THREE.Mesh(G3[part],bodyMat(colourOf(l,part)));o.castShadow=true;o.matrixAutoUpdate=false;grp.add(o)}o.visible=true;o.matrix.copy(m);o.matrixWorldNeedsUpdate=true})};
  apply();grp.userData.walk=(dist)=>{q.amp=dist>.004?1:0;q.ph=(q.ph||0)+dist*4.2;apply()};return grp}
 /* instanced crowd: every person is drawn with the same jointed body */
@@ -452,7 +479,7 @@ function buildStation(name,sv){if(world){scene.remove(world);disposeTree(world)}
  if(ug){[-1,1].forEach(s=>{box(.4,7,66,wall,s*W,1.6,-4,false);box(.06,.55,66,band,s*(W-.22),3.25,-4);box(.06,.25,66,dark,s*(W-.22),.1,-4)});
   box(2*W,.3,40,mat('#dcd9d1',.9),0,5.65,-6);[-1,1].forEach(s=>box(W-2.7,.3,8,mat('#dcd9d1',.9),s*(W+2.7)/2,5.65,18));
   for(let q=-22;q<20;q+=4){[-3.4,3.4].forEach(px=>box(.5,.05,2.6,lamp,px,5.47,q));[-9.4,9.4].forEach(px=>box(.3,.05,2.6,lamp,px,5.47,q));if(q<12)box(2*W,.14,.3,mat('#8d9298',.4,.6),0,5.45,q+2)}
-  for(let q=-18;q<=18;q+=9)[-2.7,2.7].forEach(px=>{box(.55,5.6,.55,white,px,2.75,q,true);box(.6,.45,.6,band,px,2.35,q);box(.62,.18,.62,steel,px,.09,q)});
+  for(let q=-18;q<=9;q+=9)[-2.7,2.7].forEach(px=>{box(.55,5.6,.55,white,px,2.75,q,true);box(.6,.45,.6,band,px,2.35,q);box(.62,.18,.62,steel,px,.09,q)});
   [-1,1].forEach(s=>{for(let q=-20;q<=16;q+=12)board(5,.95,s*(W-.26),2.15,q,-s*Math.PI/2,[hi(name)+' · '+name],'#f6f4ee','#10213f')})}
  else{[-1,1].forEach(s=>{box(.3,1.15,48,conc,s*W,.57,-2,true);box(.1,.08,48,steel,s*W,1.7,-2);for(let q=-26;q<=22;q+=2)box(.07,.6,.07,steel,s*W,1.4,q);
     for(let q=-22;q<=18;q+=8){box(.3,5,.3,steel,s*(W-.5),2.4,q,true);box(.32,.3,.32,band,s*(W-.5),2.2,q)}
@@ -483,11 +510,18 @@ function buildStation(name,sv){if(world){scene.remove(world);disposeTree(world)}
   const gaps=stairX(ug).map(c=>[c-hw,c+hw]);let a=-12;gaps.concat([[12,12]]).forEach(([p,q])=>{if(p>a){box(p-a,1.1,.1,glass,(a+p)/2,HY+.55,-36);box(p-a,.08,.14,steel,(a+p)/2,HY+1.12,-36)}a=q});
   const n=opts.length,sw=n?24/n:24;
   if(!n){box(24,4,.3,wall,0,HY+2,-50);board(10,1.2,0,HY+2.6,-49.8,0,['← प्लेटफ़ॉर्म 1 · Platform 1      Platform 2 · प्लेटफ़ॉर्म 2 →'],'#0e1a33')}
+  const up0=g;
   opts.forEach((o,i)=>{const cx=-12+sw*(i+.5),to=SV[o.s];o.cx=cx;
-   for(let j=0;j<20;j++){const top=HY*(1-(j+1)/20),th=Math.abs(HY)/20;box(3.6,th,.5,conc,cx,top-th/2,-50.25-j*.5);box(3.6,.02,.08,yel,cx,top+.01,-50.04-j*.5)}
-   [-1.85,1.85].forEach(e=>{box(.1,Math.abs(HY)+4,10,wall,cx+e,HY/2+2,-55);box(.08,.08,Math.hypot(10,HY),steel,cx+e*.95,HY/2+1.1,-55,false,-Math.atan(HY/10))});box(3.6,Math.abs(HY)+4,.2,wall,cx,HY/2+2,-60.2);
+   const down=underground(o.n,o.s),drop=down?6:-7,end=HY-drop,lo=Math.min(HY,end),hi2=Math.max(HY,end)+4,my=(lo+hi2)/2;
+   for(let j=0;j<20;j++){const top=HY-drop*(j+(down?1:0))/20+(down?0:-drop/20),th=Math.abs(drop)/20;box(3.6,th,.5,conc,cx,top-th/2,-50.25-j*.5);box(3.6,.02,.08,yel,cx,top+.01,-50.04-j*.5)}
+   [-1.85,1.85].forEach(e=>{box(.1,hi2-lo,10,wall,cx+e,my,-55);box(.08,.08,Math.hypot(10,drop),steel,cx+e*.95,(HY+end)/2+1.1,-55,false,-Math.atan(drop/10))});box(3.6,hi2-lo,.2,wall,cx,my,-60.2);
+   {/* view of the platform at the far end, so the flight never looks like a dead end */
+    const v=sign(3.5,3,350,300),c=v.userData.g,rect=(f,px,py,w,h)=>{c.fillStyle=f;c.fillRect(px,py,w,h)};
+    rect('#d9d6cd',0,0,350,300);[50,150,250].forEach(px=>rect('#fff6dc',px,18,50,9));rect('#cfd5dc',0,75,350,135);rect(to.col,0,168,350,15);
+    [18,128,238].forEach(px=>{rect('#31455c',px,95,94,58);rect('#8fa9bd',px+44,95,5,105)});rect('#23272e',0,210,350,18);rect('#ffd84a',0,228,350,14);rect('#b9b4aa',0,242,350,58);
+    v.position.set(cx,end+1.5,-60.05);up0.add(v)}
    const a0=cx-sw/2,b0=cx+sw/2;if(cx-1.8>a0)box(cx-1.8-a0,4,.3,wall,(a0+cx-1.8)/2,HY+2,-50);if(b0>cx+1.8)box(b0-cx-1.8,4,.3,wall,(b0+cx+1.8)/2,HY+2,-50);
-   board(Math.min(sw-.3,8),2,cx,HY+2.4,-49.8,0,[`${ug?'↓':'↑'} ${LHI[to.l]} लाइन · ${to.name} Line`,ends(o.s),o.n!==name?'via walkway to '+o.n:ug?'नीचे · Down':'ऊपर · Up'],to.col,to.l==='Y'?'#111':'#fff')})}
+   board(Math.min(sw-.3,8),2,cx,HY+2.4,-49.8,0,[`${down?'↓':'↑'} ${LHI[to.l]} लाइन · ${to.name} Line`,ends(o.s),o.n!==name?'via walkway to '+o.n:down?'नीचे · Down':'ऊपर · Up'],to.col,to.l==='Y'?'#111':'#fff')})}
  else box(12.8,6,.4,wall,0,3,-26.2);
  const gates=[];
  /* token hall and security: its own floor above the platforms, so trains pass underneath */
@@ -576,6 +610,16 @@ function buyMenu(){if(G.ticket){toast('You already have a token');return}
   const d=card('Token issued','Paid by '+pay.value+'. Tap it on the entry gate and keep it until you exit.'),coin=document.createElement('div');coin.className='coin';coin.textContent='DMRC';d.append(coin);btn(d,'Take token',close,true).classList.add('wide')},true);
  btn(c,'Cancel',close)}
 
+/* ---------- benches ---------- */
+let seat=null;
+function benchAction(){if(G.where!=='hall'||lift)return null;
+ if(sit)return['Stand up',standUp];
+ if(Math.abs(py)>.5)return null;
+ for(const px of ST.ug?[-1.4,1.4]:[-9.4,9.4])for(const q of[-15,-2,7]){
+  if(Math.abs(x-px)<1.3&&Math.abs(z-q)<1.5)return['Sit on bench',()=>{const f=ST.ug?Math.sign(px):-Math.sign(px),sz=q+Math.max(-1,Math.min(1,Math.round((z-q)/.65)))*.65;
+   stopStick();seat={x:px+f*.7,z:sz};sit=true;x=px;z=sz;yaw=f>0?-Math.PI/2:Math.PI/2;pitch=0}]}
+ return null}
+function standUp(){sit=false;if(G.where==='hall'){if(seat){x=seat.x;z=seat.z}}else x=trains[G.ride.d].position.x;seat=null}
 /* ---------- where you can walk ---------- */
 function platformSide(t){const s=t.userData.s;return ST.ug?-s:s}
 function canStand(px,pz){
@@ -597,12 +641,12 @@ function canStand(px,pz){
  if(!ST.hasStairs)return false;
  if(pz>=-36)return onHallStair(px);
  if(pz>=-49.8)return ax<=11.6;
- return ST.opts.some(o=>Math.abs(px-o.cx)<1.6)&&pz>=-59.8}
-const heightAt=(px,pz)=>HY*(pz>22?1:pz>12&&onHallStair(px)?(pz-12)/10:pz>=-26?0:pz>=-36?Math.min(1,(-26-pz)/10):pz>=-50?1:Math.max(0,1-(-50-pz)/10));
+ return ST.opts.some(o=>Math.abs(px-o.cx)<1.6)&&pz>=-51}
+const heightAt=(px,pz)=>HY*(pz>22?1:pz>12&&onHallStair(px)?(pz-12)/10:pz>=-26?0:pz>=-36?Math.min(1,(-26-pz)/10):1);
 function walk(dt){if(lift)return;if(freeze>0){freeze-=dt;return}
  if(G.where==='hall'){const o=laneAt(x,z);if(o){const nz=z+o*1.2*dt;if(canStand(x,nz))z=nz}}
  let f=-jy+(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0),s=jx+(keys.d?1:0)-(keys.a?1:0);
- if(keys.arrowleft)yaw+=2*dt;if(keys.arrowright)yaw-=2*dt;if(sit){if(Math.hypot(f,s)>.4){sit=false;x=trains[G.ride.d].position.x}else return}
+ if(keys.arrowleft)yaw+=2*dt;if(keys.arrowright)yaw-=2*dt;if(sit){if(Math.hypot(f,s)>.4)standUp();else return}
  const len=Math.hypot(f,s);if(len>1){f/=len;s/=len}if(!f&&!s)return;
  const c=G.where==='train'?trains[G.ride.d].userData.crowd:ST.crowd,ox=G.where==='train'?trains[G.ride.d].position.x:0;
  const busy=c.list.concat(G.where==='hall'?ST.walkers.list:[]).some(q=>Math.abs((q.y||0)-py)<.4&&Math.abs(q.x+ox-x)<.4&&Math.abs(q.z-z)<.4);
@@ -616,8 +660,9 @@ function walk(dt){if(lift)return;if(freeze>0){freeze-=dt;return}
  if(canStand(nx,z))x=nx;if(canStand(x,nz))z=nz;
  crossDoor();
  /* bottom of an interchange stair */
- if(z<-59.4){const o=ST.opts.find(o=>Math.abs(x-o.cx)<1.7);if(o)changeTo(o)}}
-function changeTo(o){G.st=o.n;G.sv=o.s;buildStation(o.n,o.s);x=ST.ug?0:-6.6;z=-25;yaw=Math.PI;pitch=0;resetTrains();
+ if(z<-50.1){const o=ST.opts.find(o=>Math.abs(x-o.cx)<1.7);if(o)changeTo(o)}}
+function changeTo(o){G.st=o.n;G.sv=o.s;buildStation(o.n,o.s);/* arrive at the TOP of the new line's stairs and walk to the platform yourself */
+ const leg=legs(route(o.n,G.dest))[0],d=leg&&leg.s===o.s?leg.d:0;x=ST.ug?0:d?6.6:-6.6;z=-36;py=HY;yaw=Math.PI;pitch=ST.ug?-.3:.2;resetTrains();
  announce(`यह ${LHI[SV[o.s].l]} लाइन का ${hi(o.n)} स्टेशन है।`,`This is ${o.n}, ${SV[o.s].name} Line.`)}
 /* stepping through a doorway moves you between platform and train */
 function crossDoor(){if(G.where==='hall'){for(const t of trains){const u=t.userData;if(t.visible&&Math.abs(t.position.z)<.05&&u.boardable&&Math.abs(x-t.position.x)<1.35&&Math.abs(z)<19.5&&z>-26){G.where='train';G.ride={s:G.sv,d:u.d,n:u.n,last:0,phase:'open',k0:kOf(G.sv,u.d,G.st)};G.ride.last=G.ride.k0;shift={x:0,z:0};return}}}
@@ -641,6 +686,10 @@ function platformTrain(t,dt,leg){const u=t.userData,d=u.d,s=u.s,sv=G.sv,k=kOf(sv
   announce(`प्लेटफ़ॉर्म ${d+1} पर ${hi(end.replace(' (ring)',''))} की ओर जाने वाली ट्रेन आ रही है। कृपया पीली रेखा के पीछे रहें।`,`The train towards ${end} is arriving on platform ${d+1}. Please stand behind the yellow line.`)}
  return term?`P${d+1} terminates`:`P${d+1} ${dtA>0?Math.ceil(dtA)+' s':'at platform'}`}
 
+/* standing in a doorway as it shuts: step back onto the platform */
+function freeFromDoor(){if(G.where!=='hall'||lift||z<-26||z>22)return;const ax=Math.abs(x);if(ST.ug?ax<=6.2:ax>=3.8)return;
+ const open=trains.some(t=>t.visible&&Math.abs(t.position.z)<.05&&t.userData.boardable&&Math.abs(x-t.position.x)<=1.85&&t.userData.open[platformSide(t)]>.7);
+ if(!open)x=(Math.sign(x)||1)*(ST.ug?6.1:3.9)}
 /* ---------- riding ---------- */
 function rideUpdate(dt){const r=G.ride,t=trains[r.d],u=t.userData,sv=r.s,s=u.s;let p=ridePos();
  if(!p.next&&p.ph>DWELL-3){x=t.position.x+platformSide(t)*2.3;z=DOORS.reduce((a,q)=>Math.abs(q-z)<Math.abs(a-z)?q:a);leave();toast('अंतिम स्टेशन · Last station. Everyone gets off here.');return null}
@@ -655,7 +704,7 @@ function rideUpdate(dt){const r=G.ride,t=trains[r.d],u=t.userData,sv=r.s,s=u.s;l
  const ps=platformSide(t),doors=!moving&&p.ph<DWELL-2.5;
  setDoors(t,ps,doors,dt);
  /* closing doors: nobody gets stuck half way */
- if(!doors){const lx=x-t.position.x;if(Math.abs(lx)>1.25&&!sit){if(Math.abs(lx)<1.5)x=t.position.x+Math.sign(lx)*1.2}}
+ if(!doors){const lx=x-t.position.x;if(Math.abs(lx)>1.25&&!sit)x=t.position.x+Math.sign(lx)*1.15}
  const o=trains[1-r.d];if(!moving){const k=kOf(sv,o.userData.d,p.name),n=nextTrain(k),dA=arrival(n,k)-now();o.visible=dA<=0&&ST.name===p.name;o.position.set(o.userData.s*ST.tx+shift.x,0,0);o.userData.clip.constant=29;o.userData.boardable=false;setCab(o,sv);
    if(o.visible){if(o.userData.filled!==n){o.userData.filled=n;fillCoach(o,p.name);labels(o,sv,o.userData.d,p.name,null)}setDoors(o,platformSide(o),dA>-DWELL+2.5,dt)}}else o.visible=false;
  /* announcements */
@@ -688,7 +737,7 @@ function update(dt){action=null;let guide='',vel=0,moving=false;
    const lx=x-trains[r.d].position.x;
    action=sit?['Stand up',()=>{sit=false;x=trains[r.d].position.x}]:['Take a seat',()=>{sit=true;x=trains[r.d].position.x+(lx<0?-1.05:1.05);const c=CARS.reduce((a,q)=>Math.abs(q-z)<Math.abs(a-z)?q:a);z=Math.max(c-1.8,Math.min(c+1.8,z));yaw=lx<0?-Math.PI/2:Math.PI/2;pitch=0}]}}
  else{world.visible=true;const L=legs(route(G.st,G.dest)),leg=L[0];
-  const info=trains.map(t=>platformTrain(t,dt,leg));
+  const info=trains.map(t=>platformTrain(t,dt,leg));freeFromDoor();
   if(G.st===G.dest&&G.t0)guide=G.ticket?(z>22?'You have arrived. Go to the exit gates.':`You have arrived. Go ${ST.ug?'up':'down'} to the exit gates.`):'Walk out through EXIT.';
   else if(G.st===G.dest)guide='Pick a new destination from Route.';
   else if(!G.ticket)guide=z>22?'Buy a token at the machines on the left.':`Go ${ST.ug?'up':'down'} to the token hall: stairs, escalator or lift.`;
@@ -698,7 +747,7 @@ function update(dt){action=null;let guide='',vel=0,moving=false;
   if(z>41.5&&Math.abs(x)<2.5&&G.st===G.dest&&G.t0)action=['Exit station',arrived];
   $('where').textContent=G.st+' · '+SV[G.sv].name+' Line';
   $('info').textContent=`${info.join(' · ')}  |  ₹${G.money}  |  ${G.ticket?'Token ✓  |  ':''}To: ${G.dest}`;
-  const la=liftAction();if(la)action=la;
+  const la=liftAction()||benchAction();if(la)action=la;
   ST.gates.forEach(f=>{const other=ST.walkers.list.some(a=>Math.abs(a.x-f.userData.c)<.9&&Math.abs(a.z-28)<1.6&&a.y===HY),near=other||Math.abs(x-f.userData.c)<1.1&&Math.abs(z-28)<2.4&&G.ticket&&(z>28||G.st===G.dest)||(!G.ticket&&z<28&&Math.abs(x-f.userData.c)<1.1&&z>25.6);f.position.x+=((f.userData.x+(near?f.userData.h*.42:0))-f.position.x)*Math.min(1,dt*8);f.scale.x+=((near?.12:1)-f.scale.x)*Math.min(1,dt*8)})}
  runAgents(dt);runSteps();runLift(dt);
  drawScroll(moving,vel,dt,G.where==='train'?trains[G.ride.d].position.x:0);
@@ -747,7 +796,7 @@ let room=null,peers=[],say='',sayT=0;
 const fresh=p=>!p.presence.t||Date.now()+skew-p.presence.t<20000;
 const ringId=(sv,n)=>{const c=SV[sv].loop?Math.round(SV[sv].st.length*CYC/HEAD):0;return c?((n%c)+c)%c:n};
 function share(){if(!room||!G.name||!ST)return;const t=G.where==='train'?trains[G.ride.d]:null;
- const p={n:G.name,c:myCol,w:G.where,st:t?ridePos().name:G.st,s:t?G.ride.s:G.sv,x:+(t?x-t.position.x:x).toFixed(1),z:+z.toFixed(1),y:+py.toFixed(1),m:say,a:AV};
+ const p={n:G.name,c:myCol,w:G.where,st:t?ridePos().name:G.st,s:t?G.ride.s:G.sv,x:+(t?x-t.position.x:x).toFixed(1),z:+z.toFixed(1),y:+py.toFixed(1),m:say,a:sit?[...AV,1]:AV};
  if(t){p.d=G.ride.d;p.id=ringId(p.s,G.ride.n)}room.presence(p).catch(()=>{})}
 setInterval(share,2000);
 /* Google sign-in + friends through Firebase (used on your own website) */
@@ -799,7 +848,7 @@ function together(p){const q=p.presence;if(q.w!==G.where)return false;
  return sameLine&&q.d===G.ride.d&&q.id===ringId(q.s,G.ride.n)&&(q.s===G.ride.s||q.st===ridePos().name)}
 function syncFriends(){const seen=new Set(),ox=G.where==='train'?trains[G.ride.d].position.x:0;peers.filter(fresh).filter(together).forEach(p=>{const q=p.presence,tx=(+q.x||0)+ox,ty=+q.y||0,tz=+q.z||0;seen.add(p.peer);let o=friendObjs.get(p.peer);
   if(o&&o.userData.av!==String(q.a)){scene.remove(o);disposeTree(o);o=null}
-  if(!o){o=new THREE.Group();o.userData.av=String(q.a);o.add(human(q.a));const l=sign(1.4,.46,300,100);l.position.y=2.25;o.add(l);o.userData.l=l;o.position.set(tx,ty,tz);scene.add(o);friendObjs.set(p.peer,o)}
+  if(!o){o=new THREE.Group();o.userData.av=String(q.a);o.add(human(q.a,null,Array.isArray(q.a)&&!!q.a[6]));const l=sign(1.4,.46,300,100);l.position.y=2.25;o.add(l);o.userData.l=l;o.position.set(tx,ty,tz);scene.add(o);friendObjs.set(p.peer,o)}
   const ox0=o.position.x,oz0=o.position.z;o.position.x+=(tx-o.position.x)*.2;o.position.y+=(ty-o.position.y)*.2;o.position.z+=(tz-o.position.z)*.2;o.children[0].userData.walk(Math.min(.2,Math.hypot(o.position.x-ox0,o.position.z-oz0)));
   const msg=String(q.m||'').slice(0,28);write(o.userData.l,msg?[String(q.n).slice(0,12),msg]:[String(q.n).slice(0,12)],'#101828');o.userData.l.rotation.y=Math.atan2(x-o.position.x,z-o.position.z)});
  friendObjs.forEach((o,k)=>{if(!seen.has(k)){scene.remove(o);disposeTree(o);friendObjs.delete(k)}})}
