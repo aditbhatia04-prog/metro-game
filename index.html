@@ -31,6 +31,19 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .coin{width:74px;height:74px;border-radius:50%;justify-self:center;grid-column:1/-1;background:radial-gradient(circle at 35% 30%,#8fd0ff,#1f5fa8 70%);border:5px solid #cfe4f7;display:flex;align-items:center;justify-content:center;font-weight:800;animation:drop .6s ease-out}
 @keyframes drop{from{transform:translateY(-40px) rotateY(540deg)}}
 #login{position:absolute;inset:0;z-index:8;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;text-align:center;padding:16px;background:#0b0e14}#login[hidden]{display:none}
+#start{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(8px,2.5vh,18px);text-align:center;padding:16px 16px 56px;overflow:hidden;background:linear-gradient(#0d1b3d,#1b2f5e 62%,#0b0e14)}
+#start[hidden]{display:none}
+#start h1{margin:0;font-size:clamp(28px,8vmin,56px);line-height:1.1}
+#start p{margin:0;color:#c3cde4}
+#start .lines{display:flex;width:min(360px,70%);height:8px;border-radius:4px;overflow:hidden}
+#start .lines i{flex:1}
+#playB{font-size:clamp(20px,5vmin,28px);padding:14px 56px;border-radius:40px;animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.06)}}
+#start .track{position:absolute;left:0;right:0;bottom:0;height:46px;pointer-events:none}
+#start .train{position:absolute;bottom:8px;left:-340px;width:330px;height:34px;border-radius:8px 18px 4px 4px;background:repeating-linear-gradient(90deg,transparent 0 12px,#22406e 12px 38px,transparent 38px 46px) 0 7px/100% 15px no-repeat,linear-gradient(#dfe5ec 72%,#1e73d8 72% 86%,#9aa3b0 86%);animation:go 6s linear infinite}
+#start .rail{position:absolute;left:0;right:0;bottom:4px;height:4px;background:#8b929c}
+@keyframes go{to{left:100%}}
+@media (prefers-reduced-motion:reduce){#playB,#start .train{animation:none}#start .train{left:8%}}
 #rot{z-index:9;flex-direction:column;gap:12px;text-align:center;background:#0b0e14;display:none}
 @media (orientation:portrait) and (pointer:coarse){#rot{display:flex}}
 @media (max-width:520px){#card{grid-template-columns:minmax(0,1fr)}}
@@ -45,6 +58,14 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <div id="acts"><button id="runB">Run</button><button id="act" class="main" hidden></button></div>
 <div id="modal"><div id="card"><h2>Delhi Metro Journey</h2><p>Loading…</p></div></div>
 <div id="login"><h2>Delhi Metro Journey</h2><p id="loginMsg">Sign in to play with friends.</p><button class="main" id="googleB">Sign in with Google</button><button id="guestB">Play as guest</button></div>
+<div id="start">
+<div class="lines" aria-hidden="true"><i style="background:#e53935"></i><i style="background:#f6c700"></i><i style="background:#1e73d8"></i><i style="background:#2e9e4f"></i><i style="background:#7e4bb5"></i><i style="background:#ec5f99"></i><i style="background:#c2288f"></i><i style="background:#f57c22"></i><i style="background:#8b929c"></i></div>
+<h1>Delhi Metro Journey</h1>
+<p>दिल्ली मेट्रो का सफ़र · Ride the city with your friends</p>
+<button class="main" id="playB">▶ PLAY</button>
+<p><small>Best in landscape with sound on · Fan-made game, not an official app</small></p>
+<div class="track" aria-hidden="true"><div class="rail"></div><div class="train"></div></div>
+</div>
 <div id="rot"><h2>Turn your phone sideways</h2><div>The station is designed for landscape.</div><button class="main" id="fsB">Full screen landscape</button><button id="upB">Play upright anyway</button></div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -717,7 +738,8 @@ function settings(){const c=card('Settings','Left side of the screen: walk. Righ
  const q=btn(c,'Graphics: '+(G.hq?'high':'fast'),()=>{G.hq=!G.hq;quality();q.textContent='Graphics: '+(G.hq?'high':'fast')});
  btn(c,'Full screen landscape',fullscreen);btn(c,'Test announcement',()=>announce('अगला स्टेशन राजीव चौक है।','Next station is Rajiv Chowk.'));btn(c,'Back',close,true)}
 async function fullscreen(){try{await $('wrap').requestFullscreen()}catch(e){}try{await screen.orientation.lock('landscape')}catch(e){toast('Turn your phone sideways (switch auto-rotate on).')}}
-$('fsB').onclick=fullscreen;$('upB').onclick=()=>$('rot').style.display='none';
+$('fsB').onclick=fullscreen;
+$('playB').onclick=()=>{unlock();$('start').hidden=true;if(matchMedia('(pointer:coarse)').matches)fullscreen()};$('upB').onclick=()=>$('rot').style.display='none';
 
 /* ---------- friends ---------- */
 const COL=['#ff7043','#29b6f6','#66bb6a','#ab47bc','#ffca28','#ec407a'],myCol=COL[Math.random()*COL.length|0];
