@@ -146,7 +146,9 @@ function fare(a,b){const km=route(a,b).length*1.2;return km<=2?11:km<=5?21:km<=1
 
 /* ---------- which stations are underground ---------- */
 const UG=new Set(S('Vishwavidyalaya|Vidhan Sabha|Civil Lines|GTB Nagar|Kashmere Gate|Chandni Chowk|Chawri Bazar|New Delhi|Rajiv Chowk|Patel Chowk|Central Secretariat|Udyog Bhawan|Lok Kalyan Marg|Jor Bagh|Dilli Haat - INA|AIIMS|Green Park|Hauz Khas|Malviya Nagar|Saket|Barakhamba Road|Mandi House|Lal Quila|Jama Masjid|Delhi Gate|ITO|Janpath|Khan Market|JLN Stadium|Jangpura|Shivaji Stadium|Delhi Aerocity|IGI Airport T3|Dwarka Sector 21|Yashobhoomi Dwarka Sector 25|Palam|Dashrathpuri|Sadar Bazar Cantonment|Terminal 1 IGI Airport|Vasant Vihar|Munirka|RK Puram|IIT|Panchsheel Park|Chirag Delhi|Greater Kailash|Nehru Enclave|Kalkaji Mandir|South Extension|Sarojini Nagar|Bhikaji Cama Place|Sarai Kale Khan - Nizamuddin'));
-const underground=(n,sv)=>SV[sv].l!=='R'&&UG.has(n);
+/* a few interchanges have one line underground and the other elevated */
+const UGL={P:S('Lajpat Nagar|Azadpur|Shalimar Bagh|Netaji Subhash Place|Naraina Vihar|Vinobapuri|Ashram'),M:S('Janakpuri West|Dabri Mor - Janakpuri South|Krishna Park Extension'),E:S('Najafgarh|Dhansa Bus Stand')},ELL={V:S('Lajpat Nagar|Kalkaji Mandir')};
+const underground=(n,sv)=>{const l=SV[sv].l;return l!=='R'&&!(ELL[l]||[]).includes(n)&&(UG.has(n)||(UGL[l]||[]).includes(n))};
 /* ---------- 3D basics: PBR materials, textures, merged geometry ---------- */
 let R,scene,cam,sun,hemi,envIn,envOut,world=null,scroll,trains=[],friendObjs=new Map();
 const lin=c=>new THREE.Color(c).convertSRGBToLinear();
@@ -181,37 +183,172 @@ function write(m,lines,bg,fg){const u=m.userData,key=lines.join('|')+bg;if(u.tex
  const lh=u.ch/lines.length;lines.forEach((t,i)=>{let s=lh*.62;g.font=`700 ${s}px system-ui`;const w=g.measureText(t).width;if(w>u.cw*.95){s*=u.cw*.95/w;g.font=`700 ${s}px system-ui`}g.fillText(t,u.cw/2,lh*(i+.52))});u.t.needsUpdate=true}
 function disposeTree(o){o.traverse(c=>{if(c.geometry)c.geometry.dispose();if(c.material&&c.material.map&&c.userData.g){c.material.map.dispose();c.material.dispose()}})}
 
-/* ---------- people ---------- */
+/* ---------- people: one jointed body used by crowds, friends, guards and avatars ---------- */
 const SKIN=['#f1c7a0','#d9a06f','#c98f66','#a86f4a','#7a4a30'],HAIR=['#17100c','#4a2b18','#8a8a8a','#a3401f'],PANTS=['#252a38','#2f4a78','#6b5a45','#151515','#d8d4c8'],SHIRTS=['#3f6fb5','#b8474f','#3c8c6e','#d9a43b','#7a5ca8','#e8e4da','#444a58','#d36f98'];
 const PARTS=[['Skin tone',['Very light','Light','Medium','Tan','Deep']],['Hair colour',['Black','Brown','Grey','Red']],['Hair style',['Short','Long','Turban','Cap']],['Top colour',['Blue','Red','Green','Mustard','Purple','White','Charcoal','Pink']],['Bottom colour',['Navy','Denim','Khaki','Black','Cream']],['Bag',['None','Backpack']]];
 let AV=[2,0,0,0,0,1];
 const okAv=a=>PARTS.map((p,i)=>{const v=Array.isArray(a)?a[i]|0:0;return v>=0&&v<p[1].length?v:0});
 try{const v=JSON.parse(localStorage.getItem('metro-avatar'));if(v)AV=okAv(v)}catch(e){}
-function human(av){const p=new THREE.Group(),[sk,hc,hs,sh,pa,bag]=okAv(av),shirt=mat(SHIRTS[sh],.85),skin=mat(SKIN[sk],.6),pant=mat(PANTS[pa],.9),hm=mat(HAIR[hc],.7);
- const add=(g,m,px,py,pz)=>{const o=new THREE.Mesh(g,m);o.position.set(px,py,pz);o.castShadow=true;p.add(o);return o};
- const cyl=(a,b,h)=>new THREE.CylinderGeometry(a,b,h,10),ball=(r,cap)=>new THREE.SphereGeometry(r,14,10,0,Math.PI*2,0,cap||Math.PI);
- [-.12,.12].forEach(d=>{add(cyl(.1,.075,.82),pant,d,.44,0);add(new THREE.BoxGeometry(.15,.08,.28),mat('#1c1c1f',.5),d,.04,.04)});
- add(cyl(.25,.2,.66),shirt,0,1.17,0).scale.z=.65;[-.3,.3].forEach(d=>{add(cyl(.07,.055,.6),shirt,d,1.15,0).rotation.z=d*.25;add(ball(.055),skin,d*1.27,.84,0)});
- add(ball(.16),skin,0,1.67,0);
- if(hs<2){add(ball(.172,Math.PI/2.1),hm,0,1.69,-.012);if(hs===1)add(new THREE.BoxGeometry(.3,.4,.08),hm,0,1.54,-.13)}
- else if(hs===2)add(ball(.2,Math.PI/2),shirt,0,1.71,-.01);
- else{add(ball(.175,Math.PI/2.4),shirt,0,1.71,0);add(new THREE.BoxGeometry(.2,.03,.16),shirt,0,1.78,.18)}
- if(bag)add(new THREE.BoxGeometry(.34,.44,.18),mat('#2b2f3a',.7),0,1.18,-.24);
- return p}
-/* instanced crowd */
-function makeCrowd(parent,max,clip){const geo=[new THREE.CylinderGeometry(.19,.13,.8,8),new THREE.CylinderGeometry(.27,.2,.66,8),new THREE.SphereGeometry(.16,10,8),new THREE.SphereGeometry(.175,10,6,0,Math.PI*2,0,Math.PI/2)];
- const m0=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.85});if(clip)m0.clippingPlanes=[clip];
- const mesh=geo.map(g=>{const m=new THREE.InstancedMesh(g,m0,max);m.frustumCulled=false;m.castShadow=true;m.setColorAt(0,lin("#ffffff"));m.count=0;parent.add(m);return m});
+
+/* merge shapes into one geometry, each with its own fixed tint (white takes the person's colour) */
+function meld(list){const p=[],n=[],c=[],m=new THREE.Matrix4(),e=new THREE.Euler(),q=new THREE.Quaternion();
+ list.forEach(([geo,pos,col,scale,rot])=>{const g=geo.index?geo.toNonIndexed():geo;e.set(...(rot||[0,0,0]));q.setFromEuler(e);
+  m.compose(new THREE.Vector3(...pos),q,new THREE.Vector3(...(scale||[1,1,1])));g.applyMatrix4(m);
+  const k=lin(col||'#ffffff'),P=g.attributes.position.array,N=g.attributes.normal.array;
+  for(let i=0;i<P.length;i+=3){p.push(P[i],P[i+1],P[i+2]);n.push(N[i],N[i+1],N[i+2]);c.push(k.r,k.g,k.b)}});
+ const out=new THREE.BufferGeometry();out.setAttribute('position',new THREE.Float32BufferAttribute(p,3));out.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));out.setAttribute('color',new THREE.Float32BufferAttribute(c,3));return out}
+let PG=null;
+function partGeos(){if(PG)return PG;
+ const ball=(r,a,b)=>new THREE.SphereGeometry(r,a||8,b||6),cap=(r,t)=>new THREE.SphereGeometry(r,14,8,0,Math.PI*2,0,t),cyl=(a,b,h,s)=>new THREE.CylinderGeometry(a,b,h,s||8),box=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+ const hand=[[ball(.036),[0,-.29,0],null,[.8,1.15,.55]],[cyl(.011,.01,.055,5),[0,-.28,.033],null,null,[-.6,0,0]]];
+ [-.022,-.007,.008,.023].forEach(dx=>hand.push([box(.012,.055,.016),[dx,-.34,0]]));
+ PG={
+  torso:meld([[cyl(.185,.14,.44,12),[0,1.17,0],null,[1,1,.68]],[ball(.185,12,8),[0,1.37,0],null,[1.08,.52,.66]],[cyl(.066,.075,.05,10),[0,1.46,0],'#d0d0d0']]),
+  hips:meld([[cyl(.142,.15,.14,12),[0,.9,0],null,[1,1,.72]],[cyl(.147,.147,.04,12),[0,.96,0],'#404040',[1,1,.72]]]),
+  kurta:meld([[cyl(.148,.215,.38,12),[0,.79,0],null,[1,1,.7]]]),
+  head:meld([[ball(.118,18,14),[0,1.655,0],null,[.93,1.13,.98]],[cyl(.048,.055,.1),[0,1.51,0]],
+    [ball(.028),[-.112,1.65,0],null,[.5,1,.8]],[ball(.028),[.112,1.65,0],null,[.5,1,.8]],
+    [cyl(.008,.022,.055,6),[0,1.645,.118],'#f0e0d8',null,[-.22,0,0]]]),
+  face:meld([].concat(...[-1,1].map(k=>[[ball(.021),[k*.042,1.678,.101],'#ffffff',[1.15,.7,.55]],[ball(.0105),[k*.042,1.678,.113],'#24140c'],
+     [box(.047,.01,.012),[k*.043,1.708,.108],'#1c110b',null,[0,k*.3,-k*.07]]]),
+    [[box(.048,.011,.012),[0,1.595,.108],'#a9474a'],[box(.036,.008,.011),[0,1.584,.105],'#c25f62']])),
+  hair0:meld([[cap(.126,1.62),[0,1.67,-.008],null,[.97,1.1,1.02],[-.52,0,0]]]),
+  hair1:meld([[cap(.13,1.68),[0,1.67,-.01],null,[1,1.1,1.04],[-.48,0,0]],[box(.215,.33,.07),[0,1.53,-.092]],[ball(.108,10,6),[0,1.4,-.092],null,[1,.55,.32]],
+    [box(.036,.25,.1),[-.108,1.57,-.022]],[box(.036,.25,.1),[.108,1.57,-.022]]]),
+  hair2:meld([[cap(.142,1.6),[0,1.705,-.008],null,[1,1,1.05],[-.2,0,0]],[ball(.075,10,8),[0,1.8,.01],null,[1.5,.75,1.3]],
+    [new THREE.TorusGeometry(.122,.026,6,18),[0,1.74,-.008],'#cccccc',[1,1.07,1],[1.37,0,0]]]),
+  hair3:meld([[cap(.13,1.45),[0,1.695,-.006],null,[.98,1,1.03],[-.12,0,0]],[box(.15,.014,.1),[0,1.728,.158],'#bbbbbb',null,[.12,0,0]]]),
+  hair4:meld([[cap(.128,1.66),[0,1.67,-.008],null,[.99,1.1,1.03],[-.5,0,0]],[ball(.058),[0,1.68,-.138]],[cyl(.045,.012,.29,7),[0,1.52,-.16],null,null,[.22,0,0]]]),
+  thigh:meld([[cyl(.083,.062,.44,9),[0,-.215,0]],[ball(.064),[0,-.43,0]]]),
+  shin:meld([[cyl(.061,.042,.4,9),[0,-.2,0]],[cyl(.045,.047,.05,8),[0,-.4,0],'#303030'],[box(.1,.07,.22),[0,-.44,.045],'#2a2a2a'],[ball(.052),[0,-.445,.15],'#2a2a2a',[1,.65,1]]]),
+  upper:meld([[ball(.058),[0,-.01,0]],[cyl(.054,.042,.29,8),[0,-.145,0]]]),
+  fore:meld([[ball(.041),[0,0,0]],[cyl(.038,.027,.25,8),[0,-.125,0]]].concat(hand)),
+  bag:meld([[box(.26,.34,.13),[0,1.2,-.19]],[box(.2,.14,.05),[0,1.11,-.27],'#b0b0b0'],[box(.035,.3,.02),[-.11,1.3,.125],'#909090'],[box(.035,.3,.02),[.11,1.3,.125],'#909090']])};
+ return PG}
+/* a person's colours and build */
+function lookFor(female){const r=Math.random;const f=female===undefined?r()<.42:female;
+ const hs=f?(r()<.55?1:4):(r()<.78?0:r()<.5?2:3),hc=r()<.82?0:1+(r()*3|0);
+ return{f,hs,sk:r()*5|0,hc,sh:r()*8|0,pa:r()*5|0,bag:r()<.3?1:0,kurta:f&&r()<.65,h:(f?.91:.97)+r()*.09}}
+const avLook=a=>{const[sk,hc,hs,sh,pa,bag]=okAv(a);return{sk,hc,hs,sh,pa,bag,f:false,kurta:false,h:1}};
+function colourOf(l,part){if(part==='face')return'#ffffff';if(part==='head')return SKIN[l.sk];if(part==='fore')return SKIN[l.sk];
+ if(part==='torso'||part==='kurta'||part==='upper')return SHIRTS[l.sh];if(part==='hips'||part==='thigh'||part==='shin')return PANTS[l.pa];
+ if(part==='bag')return['#2b2f3a','#5a2d2d','#1f3b57'][l.sh%3];if(part==='hair2')return SHIRTS[(l.sh+3)%8];if(part==='hair3')return SHIRTS[(l.sh+1)%8];return HAIR[l.hc]}
+/* joint positions: calls set(part, limbIndex, matrix) */
+const _root=new THREE.Matrix4(),_up=new THREE.Matrix4(),_a=new THREE.Matrix4(),_b=new THREE.Matrix4(),_j=new THREE.Matrix4(),_q=new THREE.Quaternion(),_p=new THREE.Vector3(),_s=new THREE.Vector3(),_Y=new THREE.Vector3(0,1,0);
+const joint=(out,parent,x,y,z,rx,rz)=>{_j.makeRotationFromEuler(new THREE.Euler(rx,0,rz||0));_j.setPosition(x,y,z);return out.multiplyMatrices(parent,_j)};
+function pose(q,set){const l=q.look,h=l.h,sit=q.sit,amp=q.amp||0,ph=q.ph||0,sw=Math.sin(ph)*amp,idle=q.idle||0;
+ _q.setFromAxisAngle(_Y,q.r||0);_p.set(q.x||0,(q.y||0)+Math.abs(Math.cos(ph))*amp*.03,q.z||0);_s.set(h,h,h);_root.compose(_p,_q,_s);
+ _up.copy(_root);if(sit)_up.multiply(_j.makeTranslation(0,-.34,0));
+ ['torso','hips','head','face'].forEach(k=>set(k,0,_up));set('hair'+l.hs,0,_up);if(l.bag&&!sit)set('bag',0,_up);if(l.kurta&&!sit)set('kurta',0,_up);
+ [-1,1].forEach((k,i)=>{const leg=sit?-1.55:-k*sw*.55,knee=sit?1.55:amp*Math.max(0,Math.sin(ph+(k>0?0:Math.PI)+1.6))*.9;
+  joint(_a,_up,k*.086,.9,0,leg);set('thigh',i,_a);joint(_b,_a,0,-.43,0,knee);set('shin',i,_b);
+  joint(_a,_up,k*.232,1.385,0,sit?-.35:k*sw*.45+idle*.04*k,k*.09);set('upper',i,_a);joint(_b,_a,0,-.29,0,sit?-.9:-.14-amp*.25);set('fore',i,_b)})}
+const bodyMat=(c,o)=>mat(c,.75,0,Object.assign({vertexColors:true},o||{}));
+/* a single figure as a Group: friends, staff and the avatar preview */
+function human(av,look){const G3=partGeos(),grp=new THREE.Group(),l=look||avLook(av),meshes={};
+ const q={look:l,x:0,y:0,z:0,r:0};
+ const apply=()=>{Object.values(meshes).forEach(m=>m.visible=false);pose(q,(part,i,m)=>{const key=part+i;let o=meshes[key];if(!o){o=meshes[key]=new THREE.Mesh(G3[part],bodyMat(colourOf(l,part)));o.castShadow=true;o.matrixAutoUpdate=false;grp.add(o)}o.visible=true;o.matrix.copy(m);o.matrixWorldNeedsUpdate=true})};
+ apply();grp.userData.walk=(dist)=>{q.amp=dist>.004?1:0;q.ph=(q.ph||0)+dist*4.2;apply()};return grp}
+/* instanced crowd: every person is drawn with the same jointed body */
+const LIMB={thigh:2,shin:2,upper:2,fore:2};
+function makeCrowd(parent,max,clip){const G3=partGeos(),m0=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.8,vertexColors:true});if(clip)m0.clippingPlanes=[clip];
+ const mesh={};Object.keys(G3).forEach(k=>{const m=new THREE.InstancedMesh(G3[k],m0,max*(LIMB[k]||1));m.frustumCulled=false;m.castShadow=true;m.setColorAt(0,lin('#ffffff'));m.count=0;parent.add(m);mesh[k]=m});
  return{mesh,max,list:[]}}
-const dummy=new THREE.Object3D();
-function fill(c,list){c.list=list.slice(0,c.max);c.list.forEach((q,i)=>{const r=Math.random,cols=[PANTS[r()*5|0],SHIRTS[r()*8|0],SKIN[r()*4|0],HAIR[r()<.85?0:1+(r()*3|0)]];c.mesh.forEach((m,j)=>m.setColorAt(i,lin(cols[j])))});
- c.mesh.forEach(m=>{m.count=c.list.length;if(m.instanceColor)m.instanceColor.needsUpdate=true});place(c)}
-function place(c){c.list.forEach((q,i)=>{const s=q.sit,fx=Math.sin(q.r),fz=Math.cos(q.r);
-  [[s?.32:.4,s?.6:1,s?.28:0],[s?.92:1.13,1,0],[s?1.43:1.64,1,0],[s?1.45:1.66,1,0]].forEach(([y,sy,f],j)=>{const long=q.f&&j===3;dummy.position.set(q.x+fx*(f-(long?.04:0)),y+(q.y||0)-(long?.08:0),q.z+fz*(f-(long?.04:0)));dummy.rotation.set(0,q.r,0);dummy.scale.set(long?1.12:1,long?1.5:sy,j<2?.68:1);dummy.updateMatrix();c.mesh[j].setMatrixAt(i,dummy.matrix)})});
- c.mesh.forEach(m=>m.instanceMatrix.needsUpdate=true)}
+function fill(c,list){c.list=list.slice(0,c.max);const n={};Object.keys(c.mesh).forEach(k=>n[k]=0);
+ c.list.forEach(q=>{if(!q.look)q.look=lookFor(q.f);q.slot={};pose(q,(part,i)=>{const s=n[part]++;q.slot[part+i]=s;c.mesh[part].setColorAt(s,lin(colourOf(q.look,part)))})});
+ Object.entries(c.mesh).forEach(([k,m])=>{m.count=n[k];m.instanceColor.needsUpdate=true});place(c)}
+function place(c){c.list.forEach(q=>pose(q,(part,i,m)=>{const s=q.slot[part+i];if(s!==undefined)c.mesh[part].setMatrixAt(s,m)}));
+ Object.values(c.mesh).forEach(m=>m.instanceMatrix.needsUpdate=true)}
 const BUSY=['Rajiv Chowk','Kashmere Gate','New Delhi','Central Secretariat','Chandni Chowk','Mandi House','Noida City Centre','Millennium City Centre Gurugram','Anand Vihar','Botanical Garden','Hauz Khas'];
 const istHour=()=>(new Date(Date.now()+19800000)).getUTCHours();
 function level(name){const h=istHour(),peak=(h>=8&&h<11)||(h>=17&&h<21),night=h>=23||h<6;return Math.min(1,(peak?.75:night?.2:.5)+(BUSY.includes(name)?.3:0))}
+/* ---------- escalators, lifts and the walking crowd ---------- */
+const hwOf=ug=>ug?2.6:2.3;
+/* a ramp between z=za and z=zb: stairs in the middle, an escalator on each side.
+   The left-hand lane (-x) always carries you towards -z, the other towards +z (keep left). */
+function ramp(g,B,esc,cx,hw,za,zb,ya,yb,M){const box=B.box,lo=Math.min(ya,yb),w=2*hw-2.6,len=Math.hypot(zb-za,yb-ya),rx=-Math.atan2(yb-ya,zb-za),my=(ya+yb)/2,mz=(za+zb)/2;
+ for(let i=0;i<20;i++){const t=(i+.5)/20,y=ya+(yb-ya)*t,q=za+(zb-za)*t;box(w,y-lo+.04,.5,M.conc,cx,(y+lo)/2,q);box(w,.02,.08,M.yel,cx,y+.03,q+(yb>ya?-.2:.2))}
+ [-1,1].forEach(o=>{const X=cx+o*(hw-.65);box(1.16,.14,len,M.dark,X,my-.2,mz,false,rx);
+  [-.62,.62].forEach(e=>{box(.07,.42,len,M.steel,X+e,my+.2,mz,false,rx);box(.04,.45,len,M.glass,X+e,my+.62,mz,false,rx);box(.11,.09,len+.2,M.rubber,X+e,my+.9,mz,false,rx)});
+  [[za,ya],[zb,yb]].forEach(([q,y])=>{box(1.16,.03,.5,M.steel,X,y+.015,q);box(1.16,.012,.08,M.yel,X,y+.034,q)});
+  esc.push({x:X,za,zb,ya,yb,o})})}
+let stepGeo=null;
+function escSteps(g,esc){if(!esc.length)return null;if(!stepGeo)stepGeo=meld([[new THREE.BoxGeometry(1.08,.09,.38),[0,-.045,0],'#5d636c'],[new THREE.BoxGeometry(1.08,.012,.05),[0,.006,.16],'#ffd23f'],[new THREE.BoxGeometry(1.08,.012,.05),[0,.006,-.16],'#ffd23f']]);
+ const m=new THREE.InstancedMesh(stepGeo,mat('#ffffff',.45,.5,{vertexColors:true}),esc.length*24);m.frustumCulled=false;g.add(m);return m}
+const _d=new THREE.Object3D();
+function runSteps(){if(!ST.steps)return;const t=performance.now()/1000*1.2/10;let i=0;
+ ST.esc.forEach(e=>{for(let j=0;j<24;j++){let u=(j/24+e.o*t)%1;if(u<0)u+=1;_d.position.set(e.x,e.ya+(e.yb-e.ya)*u+.02,e.za+(e.zb-e.za)*u);_d.updateMatrix();ST.steps.setMatrixAt(i++,_d.matrix)}});ST.steps.instanceMatrix.needsUpdate=true}
+/* which lane of a ramp is a point in: -1 and 1 are escalators, 0 is stairs, null is not on a ramp */
+function laneAt(px,pz){const hall=pz>12&&pz<22,inter=ST.hasStairs&&pz>-36&&pz<-26;if(!hall&&!inter)return null;
+ const hw=hwOf(ST.ug),c=stairX(ST.ug).find(c=>Math.abs(px-c)<=hw);if(c===undefined)return null;const d=px-c;return d<-(hw-1.3)?-1:d>hw-1.3?1:0}
+/* lifts: one glass cabin per platform, between platform level and concourse */
+const liftX=ug=>ug?[-4.4]:[-9.7,9.7];
+let lift=null;
+function buildLift(g,x,M){const B=builder(g),box=B.box,lo=Math.min(0,HY),hi2=Math.max(0,HY),H=hi2-lo+2.8;
+ [-.78,.78].forEach(e=>{[21.12,22.88].forEach(q=>box(.09,H,.09,M.steel,x+e,lo+H/2,q));box(.03,H,1.7,M.glass,x+e,lo+H/2,22)});
+ box(1.66,.12,1.86,M.dark,x,lo+H,22);
+ const doors=[];[[0,21.1],[HY,22.9]].forEach(([y,q])=>{box(1.66,.34,.1,M.steel,x,y+2.3,q);
+  const s=sign(1.3,.3,260,60);write(s,['लिफ़्ट · LIFT'],'#1f5fa8');s.position.set(x,y+2.64,q+(q<22?-.06:.06));if(q<22)s.rotation.y=Math.PI;g.add(s);
+  [-1,1].forEach(k=>{const d=new THREE.Mesh(new THREE.BoxGeometry(.72,2.1,.05),mat('#8fa9bd',.2,.7,{transparent:true,opacity:.55}));d.position.set(x+k*.37,y+1.05,q);d.userData={x:x+k*.37,k,y};g.add(d);doors.push(d)})});
+ B.done();
+ const car=new THREE.Group(),C=builder(car);C.box(1.46,.1,1.66,M.dark,0,-.05,0);C.box(1.46,.1,1.66,M.steel,0,2.45,0);C.box(.9,.03,.9,M.lamp,0,2.39,0);[-.71,.71].forEach(e=>C.box(.06,.07,1.6,M.steel,e,1,0));C.done();car.position.set(x,0,22);g.add(car);
+ return{x,car,doors,at:0}}
+function liftAction(){if(lift||G.where!=='hall')return null;for(const L of ST.lifts){if(Math.abs(x-L.x)>1.15)continue;
+  if(z>19.6&&z<21.15&&py<1&&py>-1)return['Lift to concourse',()=>rideLift(L,0,HY)];
+  if(z>22.85&&z<24.4&&Math.abs(py-HY)<1)return['Lift to platform',()=>rideLift(L,HY,0)]}return null}
+function rideLift(L,from,to){stopStick();lift={L,from,to,t:0,fetch:Math.abs(L.at-from)>.1?1.8:0,start:L.at,in:false};toast('Lift · लिफ़्ट',1500)}
+function runLift(dt){ST.lifts.forEach(L=>{const idle=!lift||lift.L!==L;L.doors.forEach(d=>{const t=lift&&lift.L===L?lift.t-lift.fetch:0,
+   open=idle?Math.abs(L.car.position.y-d.userData.y)<.1&&Math.abs(x-L.x)<2.2&&Math.abs(z-22)<3.4&&Math.abs(py-d.userData.y)<1:
+   Math.abs(L.car.position.y-d.userData.y)<.1&&(t<0||(d.userData.y===lift.from&&t<.7)||(d.userData.y===lift.to&&t>4.3));
+   d.position.x+=((d.userData.x+(open?d.userData.k*.68:0))-d.position.x)*Math.min(1,dt*9);d.scale.x=Math.max(.06,1-Math.abs(d.position.x-d.userData.x)/.72)})});
+ if(!lift)return;const{L,from,to,fetch}=lift;lift.t+=dt;const t=lift.t-fetch;
+ if(t<0){L.car.position.y=lift.start+(from-lift.start)*(lift.t/fetch);return}
+ if(!lift.in){lift.in=true;L.car.position.y=from;x=L.x;z=22;py=from;yaw=to===0?0:Math.PI;pitch=0}
+ const u=Math.max(0,Math.min(1,(t-1)/3)),e=u*u*(3-2*u);L.car.position.y=from+(to-from)*e;py=L.car.position.y;
+ if(t>5){L.at=to;z=to===0?20.5:23.5;py=to;lift=null}}
+
+/* ---------- walking passengers ---------- */
+const P3=(x,y,z,ride)=>({x,y,z,ride});
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const pick=a=>a[Math.random()*a.length|0];
+const sideX=s=>ST.ug?s*3.9:s*5.1;           /* aisle along each platform */
+const edgeIn=s=>s*(ST.ug?5.6:4.4);          /* just behind the yellow line */
+const stairC=s=>ST.ug?0:s*6.6;
+const spotDoor=()=>pick(DOORS.filter(d=>d<12));
+function spotFor(s){const dz=spotDoor();let q=dz+pick([-1,1])*rnd(1,1.4);if(q>11)q=dz-1.2;return{x:s*(ST.ug?rnd(4.3,5.4):rnd(4.3,5.5)),z:q,door:dz}}
+/* stairs or escalator between platform and concourse; o=-1 goes to the platform, o=1 leaves it */
+function rampPoints(s,o){const hw=hwOf(ST.ug),esc=Math.random()<.7,X=stairC(s)+(esc?o*(hw-.65):rnd(-.3,.3)*(hw-1.2)*2);
+ const pts=[P3(X,0,11.2),P3(X,0,12),P3(X,HY,22,esc),P3(X,HY,23)];if(o<0){pts.reverse();pts[2].ride=esc;pts[1].ride=false}return pts}
+const inPath=(s,spot)=>{const gx=pick([-5,-3,-1,1,3,5]);return[P3(rnd(-1.4,1.4),HY,43.4),P3(rnd(-.5,.5),HY,35),P3(rnd(-.3,.3),HY,32.8),P3(gx,HY,29.6),P3(gx,HY,26.4),...rampPoints(s,-1),P3(sideX(s),0,Math.min(9,spot.z+1)),P3(spot.x,0,spot.z)]};
+const outPath=(s,dz)=>{const gx=pick([-5,-3,-1,1,3,5]);return[P3(s*ST.tx,0,dz+rnd(-.3,.3)),P3(edgeIn(s),0,dz+rnd(-.3,.3)),P3(sideX(s),0,dz),P3(sideX(s),0,Math.min(9,dz+4)),...rampPoints(s,1),P3(gx,HY,26.4),P3(gx,HY,29.6),P3(rnd(-.5,.5),HY,33),P3(rnd(-.6,.6),HY,35),P3(rnd(-1.4,1.4),HY,43.6)]};
+function agent(s,state,path){const a={s,state,path,i:1,delay:0,r:0,ph:rnd(0,6),amp:0,speed:rnd(1.05,1.6),look:lookFor()};const p=path[0];a.x=p.x;a.y=p.y;a.z=p.z;return a}
+/* skip part of the way along, so a station is already busy when you arrive */
+function advance(a,dt){if(a.delay>0){a.delay-=dt;return}
+ let left=dt;a.amp=0;
+ while(left>0&&a.i<a.path.length){const p=a.path[a.i],dx=p.x-a.x,dy=p.y-a.y,dz=p.z-a.z,d=Math.hypot(dx,dy,dz),v=p.ride?1.2:a.speed,step=v*left;
+  if(Math.hypot(dx,dz)>.05)a.r=Math.atan2(dx,dz);if(!p.ride){a.amp=1;a.ph+=Math.min(step,d)*4.3}
+  if(d<=step){a.x=p.x;a.y=p.y;a.z=p.z;a.i++;left-=d/v}else{a.x+=dx/d*step;a.y+=dy/d*step;a.z+=dz/d*step;left=0}}}
+function fillAgents(){const l=level(ST.name)*(G.hq?1:.55),list=[];ST.want=Math.round(l*18);
+ [-1,1].forEach(s=>{for(let i=0;i<ST.want/2;i++){const sp=spotFor(s),a=agent(s,'wait',[P3(sp.x,0,sp.z)]);a.spot=sp;a.r=Math.atan2(s*ST.tx-sp.x,sp.door-sp.z);list.push(a)}
+  for(let i=0;i<l*7;i++){const sp=spotFor(s),a=agent(s,i%2?'in':'out',i%2?inPath(s,sp):outPath(s,spotDoor()).slice(2));a.spot=sp;advance(a,rnd(0,28));if(a.i<a.path.length)list.push(a)}});
+ ST.agents=list;ST.spawn=1;ST.doorOpen=[false,false];ST.dirty=true}
+function runAgents(dt){const l=level(ST.name)*(G.hq?1:.55);let list=ST.agents;
+ trains.forEach((t,d)=>{const s=d?1:-1,open=t.visible&&Math.abs(t.position.z)<.05&&t.userData.open[platformSide(t)]>.7;
+  if(open&&!ST.doorOpen[d]){
+   for(let i=0,n=Math.round(3+l*7);i<n;i++){const a=agent(s,'out',outPath(s,spotDoor()));a.delay=.2+i*.3;list.push(a)}
+   if(hasDir(ST.sv,d,ST.name))list.forEach(a=>{if(a.s===s&&a.state==='wait'){const dz=a.spot.door;a.state='board';a.delay=rnd(1.8,4.5);a.path=[P3(a.x,0,a.z),P3(edgeIn(s),0,dz+rnd(-.4,.4)),P3(s*ST.tx,0,dz+rnd(-.3,.3))];a.i=1}});
+   ST.dirty=true}
+  /* missed it: anyone not yet through the door goes back to waiting */
+  if(!open&&ST.doorOpen[d])list.forEach(a=>{if(a.s===s&&a.state==='board'){if(Math.abs(a.x)>Math.abs(edgeIn(s))+.3&&ST.ug||!ST.ug&&Math.abs(a.x)<Math.abs(edgeIn(s))-.3){a.state='gone';return}a.state='in';a.delay=0;a.path=[P3(a.x,0,a.z),P3(a.spot.x,0,a.spot.z)];a.i=1}});
+  ST.doorOpen[d]=open});
+ ST.spawn-=dt;if(ST.spawn<=0){ST.spawn=rnd(.8,1.8)/Math.max(.25,l);const s=pick([-1,1]);
+  if(list.filter(a=>a.state==='in'||a.state==='wait').length<ST.want+l*10){const sp=spotFor(s),a=agent(s,'in',inPath(s,sp));a.spot=sp;list.push(a);ST.dirty=true}}
+ list.forEach(a=>{if(a.state==='wait'){a.amp=0;a.idle=Math.sin(performance.now()/900+a.ph);return}
+  const hidden=a.delay>0&&a.state==='out';advance(a,dt);if(hidden&&a.delay<=0)ST.dirty=true;
+  if(a.i>=a.path.length&&a.delay<=0){if(a.state==='in'){a.state='wait';a.amp=0;a.r=Math.atan2(a.s*ST.tx-a.x,a.spot.door-a.z)}else{a.state='gone'}}});
+ const before=list.length;list=list.filter(a=>a.state!=='gone');ST.agents=list;if(list.length!==before)ST.dirty=true;
+ const shown=list.filter(a=>!(a.state==='out'&&a.delay>0));
+ if(ST.dirty){fill(ST.walkers,shown);ST.dirty=false}else place(ST.walkers)}
 /* ---------- the train: one real walk-through body, used on the platform and on the ride ---------- */
 const CARS=[-13,0,13],DOORS=CARS.flatMap(c=>[c-3.2,c+3.2]);
 function makeTrain(d){const s=d?1:-1,g=new THREE.Group(),clip=new THREE.Plane(new THREE.Vector3(0,0,-1),29);
@@ -257,28 +394,34 @@ function makeTrain(d){const s=d?1:-1,g=new THREE.Group(),clip=new THREE.Plane(ne
  g.userData={cab,d,s,leaves,strips,dest,crowd,stripe,clip,open:{'-1':0,'1':0},n:null,filled:null,boardable:false};
  return g}
 function fillCoach(t,name){const l=level(name),out=[],r=Math.random;
- [-1,1].forEach(k=>CARS.forEach(c=>[[-6,-4.4],[-2,2],[4.4,6]].forEach(([a,b])=>{for(let q=c+a;q<=c+b;q+=.78)if(r()<.3+l*.6)out.push({x:k*1.15,z:q,r:-k*Math.PI/2,sit:true})})));
+ [-1,1].forEach(k=>CARS.forEach(c=>[[-6,-4.4],[-2,2],[4.4,6]].forEach(([a,b])=>{for(let q=c+a;q<=c+b;q+=.78)if(r()<.25+l*.55)out.push({x:k*1.15,z:q,r:-k*Math.PI/2,sit:true})})));
  for(let i=0,n=Math.round(l*34);i<n;i++){const px=(r()-.5)*1.5,pz=(r()-.5)*37;if(DOORS.some(q=>Math.abs(pz-q)<1)&&Math.abs(px)>.35)continue;out.push({x:px,z:pz,r:r()*6.28})}
- out.forEach(q=>q.f=q.z*t.userData.s>6.5);
+ out.forEach(q=>q.f=q.z*t.userData.s>6.5||undefined);
  fill(t.userData.crowd,out)}
 /* Pink and Magenta lines are driverless; every other line has a driver */
 function setCab(t,sv){const u=t.userData,has=!['P','M'].includes(SV[sv].l);u.cab.visible=has;const f=u.dest[u.s<0?0:1];f.position.z=u.s*(has?22.66:19.66)}
 /* ---------- the station ---------- */
 let ST=null; /* {name,sv,ug,tx,hasStairs,opts,group,crowd,gates} */
 const stairX=ug=>ug?[0]:[-6.6,6.6];
-/* UP = height of the token and security floor; stairs to it run from z=12 to z=22 */
-const UP=6,onHallStair=px=>stairX(ST.ug).some(c=>Math.abs(px-c)<=(ST.ug?2.4:1.6));
+/* HY = height of the token and security floor (concourse) relative to the platform:
+   above it underground, below it at elevated stations. Stairs run from z=12 to z=22 */
+let HY=6;
+const onHallStair=px=>stairX(ST.ug).some(c=>Math.abs(px-c)<=hwOf(ST.ug)-.1);
 function otherLines(name,sv){return[name,WALK[name]].filter(Boolean).flatMap(n=>at(n).map(s=>({n,s}))).filter(o=>o.s!==sv||o.n!==name).slice(0,4)}
 function ends(sv){const a=SV[sv].st;return SV[sv].loop?'Ring':a[0]+' / '+a[a.length-1]}
 function buildStation(name,sv){if(world){scene.remove(world);disposeTree(world)}
- const ug=underground(name,sv),col=SV[sv].col,g=new THREE.Group(),B=builder(g),box=B.box,opts=otherLines(name,sv),hasStairs=!ug||opts.length>0,tx=ug?8:2,W=ug?11.6:10.6;
+ const ug=underground(name,sv);HY=ug?6:-7;lift=null;const col=SV[sv].col,g=new THREE.Group(),B=builder(g),box=B.box,opts=otherLines(name,sv),hasStairs=!ug||opts.length>0,tx=ug?8:2,W=ug?11.6:10.6;
  const floor=mat('#ffffff',.32,.06,{map:TEX.floor}),hfl=mat('#ffffff',.38,.04,{map:TEX.hall}),wall=mat('#ffffff',.55,0,{map:TEX.wall}),tac=mat('#ffffff',.6,0,{map:TEX.tac}),white=mat('#f1efe8',.5),steel=mat('#b8c0c8',.28,.9),dark=mat('#2a2e36',.6,.3),bed=mat('#4d4a45',.95),conc=mat('#bdb8ad',.85),band=mat(col,.35,.15),lamp=glow('#fff3da',1.6),glass=mat('#a9d0e8',.05,.2,{transparent:true,opacity:.25,depthWrite:false}),yel=mat('#f2c200',.5);
  const add=(m,px,py,pz,ry)=>{m.position.set(px,py,pz);m.rotation.y=ry||0;g.add(m);return m};
  const board=(w,h,px,py,pz,ry,lines,bg,fg)=>{const m=sign(w,h,Math.round(w*130),Math.round(h*130));write(m,lines,bg,fg);return add(m,px,py,pz,ry)};
  const lightText=sv>=0&&SV[sv].l==='Y'?'#111':'#fff';
  /* platforms and track beds */
  const plats=ug?[[-6.4,6.4]]:[[-W,-3.6],[3.6,W]];
- plats.forEach(([a,b])=>box(b-a,.3,48,floor,(a+b)/2,-.15,-2));
+ const hw=hwOf(ug),esc=[],M={conc,yel,dark,steel,glass,lamp,rubber:mat('#17181b',.6)};
+ plats.forEach(([a,b])=>{const c=ug?undefined:stairX(ug).find(c=>c>a&&c<b);
+  if(c===undefined){box(b-a,.3,48,floor,(a+b)/2,-.15,-2);return}
+  box(b-a,.3,38,floor,(a+b)/2,-.15,-7);box(c-hw-a,.3,10,floor,(a+c-hw)/2,-.15,17);box(b-c-hw,.3,10,floor,(c+hw+b)/2,-.15,17);
+  [-hw,hw].forEach(e=>{box(.1,1.05,10,glass,c+e,.52,17);box(.1,.08,10,steel,c+e,1.08,17);box(.2,-HY,10,wall,c+e*1.06,HY/2-.3,17)});box(2*hw,1.05,.1,glass,c,.52,22);box(2*hw,.08,.14,steel,c,1.08,22)});
  [-1,1].forEach(s=>{const X=s*tx,edge=ug?s*6.4:s*3.6,inw=ug?-s:s;
   box(3.4,.3,66,bed,X,-1.5,-4);[-.72,.72].forEach(r=>box(.09,.14,66,steel,X+r,-1.28,-4));for(let q=-36;q<28;q+=1.1)box(2.4,.08,.3,dark,X,-1.36,q);
   box(.18,.02,48,white,edge+inw*.12,.011,-2);box(.55,.02,48,tac,edge+inw*.7,.012,-2);box(.12,1.2,48,dark,edge,-.75,-2);
@@ -310,31 +453,29 @@ function buildStation(name,sv){if(world){scene.remove(world);disposeTree(world)}
  /* tunnel mouths */
  if(ug){[-1,1].forEach(s=>{box(4.8,3,.5,wall,s*9,4.4,-30);box(4.8,2.4,.5,wall,s*9,4.5,22);[-37].forEach(()=>0)});
   [-1,1].forEach(s=>[[-33,1],[27,1]].forEach(([q])=>{box(.3,4.5,10,mat('#6b6e74',.9),s*10.4,.8,q);box(.1,.2,8,lamp,s*10.2,2.4,q)}))}
- /* stairs up to the upper level, used to change platform or line */
- if(hasStairs){stairX(ug).forEach(cx=>{const w=ug?5.4:3.6;for(let i=0;i<20;i++){box(w,.3*(i+1),.5,conc,cx,.15*(i+1),-26.25-i*.5);box(w,.02,.08,yel,cx,.3*(i+1)+.01,-26.04-i*.5)}
-    [-w/2,w/2].forEach(e=>{box(.08,.08,11.7,steel,cx+e,4,-31,false,Math.atan(.6));for(let i=0;i<=5;i++)box(.07,1,.07,steel,cx+e,i*1.2+.5,-26-i*2)});
-    board(w,1,cx,4.6,-25.9,0,opts.length?['ऊपर · UP ↑  Change line / Exit','इंटरचेंज: '+[...new Set(opts.map(o=>SV[o.s].name))].join(' · ')+' Line']:['ऊपर · UP ↑','Other platform · दूसरा प्लेटफ़ॉर्म'],'#3a2a05','#ffd23f')});
+ /* stairs, escalators and corridor used to change platform or line */
+ if(hasStairs){stairX(ug).forEach(cx=>{const w=2*hw;ramp(g,B,esc,cx,hw,-36,-26,HY,0,M);
+    board(w,1,cx,4.6,-25.9,0,opts.length?[ug?'ऊपर · UP ↑  Change line':'नीचे · DOWN ↓  Change line','इंटरचेंज: '+[...new Set(opts.map(o=>SV[o.s].name))].join(' · ')+' Line']:[ug?'ऊपर · UP ↑':'नीचे · DOWN ↓','Other platform · दूसरा प्लेटफ़ॉर्म'],'#3a2a05','#ffd23f')});
   if(ug)[-1,1].forEach(s=>box(3.7,6,.4,wall,s*4.6,3,-26.2));
-  box(24,.4,14,hfl,0,5.8,-43);[-1,1].forEach(s=>{box(.3,4,24,wall,s*12,8,-48)});
-  box(24,.3,24,mat('#dcd9d1',.9),0,10.2,-48);for(let q=-57;q<-36;q+=4)[-6,0,6].forEach(px=>box(2,.05,.35,lamp,px,10,q));
-  /* open edge above the platform */
-  const gaps=stairX(ug).map(c=>[c-(ug?2.8:1.9),c+(ug?2.8:1.9)]);let a=-12;gaps.concat([[12,12]]).forEach(([p,q])=>{if(p>a){box(p-a,1.1,.1,glass,(a+p)/2,6.55,-36);box(p-a,.08,.14,steel,(a+p)/2,7.12,-36)}a=q});
+  box(24,.4,14,hfl,0,HY-.2,-43);[-1,1].forEach(s=>{box(.3,4,24,wall,s*12,HY+2,-48)});
+  box(24,.3,24,mat('#dcd9d1',.9),0,HY+4.2,-48);for(let q=-57;q<-36;q+=4)[-6,0,6].forEach(px=>box(2,.05,.35,lamp,px,HY+4,q));
+  const gaps=stairX(ug).map(c=>[c-hw,c+hw]);let a=-12;gaps.concat([[12,12]]).forEach(([p,q])=>{if(p>a){box(p-a,1.1,.1,glass,(a+p)/2,HY+.55,-36);box(p-a,.08,.14,steel,(a+p)/2,HY+1.12,-36)}a=q});
   const n=opts.length,sw=n?24/n:24;
-  if(!n){box(24,4,.3,wall,0,8,-50);board(10,1.2,0,8.6,-49.8,0,['← प्लेटफ़ॉर्म 1 · Platform 1      Platform 2 · प्लेटफ़ॉर्म 2 →'],'#0e1a33')}
+  if(!n){box(24,4,.3,wall,0,HY+2,-50);board(10,1.2,0,HY+2.6,-49.8,0,['← प्लेटफ़ॉर्म 1 · Platform 1      Platform 2 · प्लेटफ़ॉर्म 2 →'],'#0e1a33')}
   opts.forEach((o,i)=>{const cx=-12+sw*(i+.5),to=SV[o.s];o.cx=cx;
-   for(let j=0;j<20;j++){const top=6-.3*(j+1);box(3.6,.3,.5,conc,cx,top-.15,-50.25-j*.5);box(3.6,.02,.08,yel,cx,top+.01,-50.04-j*.5)}
-   [-1.85,1.85].forEach(e=>{box(.1,10,10,wall,cx+e,5,-55);box(.08,.08,11.7,steel,cx+e*.95,4.1,-55,false,-Math.atan(.6))});box(3.6,10,.2,wall,cx,5,-60.2);
-   const a0=cx-sw/2,b0=cx+sw/2;if(cx-1.8>a0)box(cx-1.8-a0,4,.3,wall,(a0+cx-1.8)/2,8,-50);if(b0>cx+1.8)box(b0-cx-1.8,4,.3,wall,(b0+cx+1.8)/2,8,-50);
-   board(Math.min(sw-.3,8),2,cx,8.4,-49.8,0,[`↓ ${LHI[to.l]} लाइन · ${to.name} Line`,ends(o.s),o.n!==name?'via walkway to '+o.n:'नीचे · Down'],to.col,to.l==='Y'?'#111':'#fff')})}
+   for(let j=0;j<20;j++){const top=HY*(1-(j+1)/20),th=Math.abs(HY)/20;box(3.6,th,.5,conc,cx,top-th/2,-50.25-j*.5);box(3.6,.02,.08,yel,cx,top+.01,-50.04-j*.5)}
+   [-1.85,1.85].forEach(e=>{box(.1,Math.abs(HY)+4,10,wall,cx+e,HY/2+2,-55);box(.08,.08,Math.hypot(10,HY),steel,cx+e*.95,HY/2+1.1,-55,false,-Math.atan(HY/10))});box(3.6,Math.abs(HY)+4,.2,wall,cx,HY/2+2,-60.2);
+   const a0=cx-sw/2,b0=cx+sw/2;if(cx-1.8>a0)box(cx-1.8-a0,4,.3,wall,(a0+cx-1.8)/2,HY+2,-50);if(b0>cx+1.8)box(b0-cx-1.8,4,.3,wall,(b0+cx+1.8)/2,HY+2,-50);
+   board(Math.min(sw-.3,8),2,cx,HY+2.4,-49.8,0,[`${ug?'↓':'↑'} ${LHI[to.l]} लाइन · ${to.name} Line`,ends(o.s),o.n!==name?'via walkway to '+o.n:ug?'नीचे · Down':'ऊपर · Up'],to.col,to.l==='Y'?'#111':'#fff')})}
  else box(12.8,6,.4,wall,0,3,-26.2);
  const gates=[];
  /* token hall and security: its own floor above the platforms, so trains pass underneath */
- const up=new THREE.Group();up.position.y=UP;g.add(up);
+ const up=new THREE.Group();up.position.y=HY;g.add(up);
  {const g=up,B=builder(g),box=B.box,add=(m,px,py,pz,ry)=>{m.position.set(px,py,pz);m.rotation.y=ry||0;g.add(m);return m},board=(w,h,px,py,pz,ry,lines,bg,fg)=>{const m=sign(w,h,Math.round(w*130),Math.round(h*130));write(m,lines,bg,fg);return add(m,px,py,pz,ry)};
  /* entry hall */
- box(24,.3,22,hfl,0,-.15,33);box(.4,6,22,wall,-12,3,33);box(.4,6,22,wall,12,3,33);
- box(24,.3,22,mat('#dcd9d1',.9),0,5.65,33);for(let q=25;q<44;q+=4)[-8,-3,3,8].forEach(px=>box(2,.05,.35,lamp,px,5.47,q));
- [-4.5,4.5].forEach(px=>box(.5,5.6,.5,white,px,2.75,32.8,true));
+ const cy=ug?5.65:5.15;box(24,.3,22,hfl,0,-.15,33);box(.4,6,22,wall,-12,3,33);box(.4,6,22,wall,12,3,33);
+ box(24,.3,22,mat('#dcd9d1',.9),0,cy,33);for(let q=25;q<44;q+=4)[-8,-3,3,8].forEach(px=>box(2,.05,.35,lamp,px,cy-.18,q));
+ [-4.5,4.5].forEach(px=>box(.5,cy,.5,white,px,cy/2,32.8,true));
  box(10,6,.3,wall,-7,3,44);box(10,6,.3,wall,7,3,44);box(4,2.6,.3,wall,0,4.7,44);box(3.8,3.4,.05,glow('#bfe3ff',.9),0,1.7,44.3);
  board(3.6,.8,0,3.75,43.8,Math.PI,['निकास · EXIT'],'#0d6b35');
  /* AFC gates with moving flaps */
@@ -357,28 +498,27 @@ function buildStation(name,sv){if(world){scene.remove(world);disposeTree(world)}
  board(3.8,.65,-6.6,3.4,41.9,Math.PI,['ग्राहक सेवा · CUSTOMER CARE'],'#10213f');
  board(5,1.1,-11.75,3.55,38,Math.PI/2,['टोकन · TOKENS','UPI / Cash'],'#123a75');
  board(5.5,3,11.75,2.6,36,-Math.PI/2,['दिल्ली मेट्रो','You are at '+name,SV[sv].name+' Line · '+ends(sv)],'#f6f4ee','#10213f');
- /* railing along the platform end of the hall, open at the stairs */
- {let a=-12;stairX(ug).map(c=>[c-(ug?2.7:1.9),c+(ug?2.7:1.9)]).concat([[12,12]]).forEach(([p,q])=>{if(p>a){box(p-a,1.1,.1,glass,(a+p)/2,.55,22.1);box(p-a,.08,.14,steel,(a+p)/2,1.12,22.1)}a=q})}
- stairX(ug).forEach(cx=>board(ug?4.8:3.4,.7,cx,3.1,22,0,['↓ प्लेटफ़ॉर्म · Platforms'],'#0e1a33'));
+ /* platform end of the concourse, open at the stairs and lifts */
+ {const gaps=stairX(ug).map(c=>[c-hw,c+hw]).concat(liftX(ug).map(c=>[c-.85,c+.85])).sort((p,q)=>p[0]-q[0]);let a=-12;gaps.concat([[12,12]]).forEach(([p,q])=>{if(p>a){if(ug){box(p-a,1.1,.1,glass,(a+p)/2,.55,22.1);box(p-a,.08,.14,steel,(a+p)/2,1.12,22.1)}else box(p-a,cy,.2,wall,(a+p)/2,cy/2,22)}a=Math.max(a,q)})}
+ stairX(ug).forEach(cx=>board(2*hw-.4,.7,cx,3.1,22.15,0,[(ug?'↓':'↑')+' प्लेटफ़ॉर्म · Platforms'],'#0e1a33'));
  B.done()}
- /* stairs between the platforms and the hall */
- stairX(ug).forEach(cx=>{const w=ug?5.2:3.6;for(let i=0;i<20;i++){box(w,.3*(i+1),.5,conc,cx,.15*(i+1),12.25+i*.5);box(w,.02,.08,yel,cx,.3*(i+1)+.01,12.04+i*.5)}
-  [-w/2,w/2].forEach(e=>{box(.08,.08,11.7,steel,cx+e,4,17,false,-Math.atan(.6));for(let i=0;i<=5;i++)box(.07,1,.07,steel,cx+e,i*1.2+.5,12+i*2)});
-  board(w,.7,cx,4.2,11.9,Math.PI,['↑ टोकन · सुरक्षा · निकास  |  Tokens · Exit'],'#3a2a05','#ffd23f')});
- (ug?[-11.4,11.4]:[0]).forEach(px=>[26,40].forEach(q=>box(.5,ug?7.2:15.6,.5,conc,px,ug?2.1:-2.1,q,true)));
+ /* stairs, escalators and lifts between the platforms and the concourse */
+ stairX(ug).forEach(cx=>{ramp(g,B,esc,cx,hw,12,22,0,HY,M);
+  board(2*hw,.7,cx,ug?4.2:3.4,11.9,Math.PI,[(ug?'↑':'↓')+' टोकन · सुरक्षा · निकास  |  Tokens · Exit'],'#3a2a05','#ffd23f')});
+ const lifts=liftX(ug).map(px=>buildLift(g,px,Object.assign({lamp},M)));
+ if(ug)[-11.4,11.4].forEach(px=>[26,40].forEach(q=>box(.5,7.2,.5,conc,px,2.1,q,true)));
+ else[26,40].forEach(q=>[-8,8].forEach(px=>box(.7,2.8,.7,conc,px,-8.7,q,true)));
  /* what you see outside an elevated station */
  if(!ug){box(400,.2,400,mat('#77725f',1),0,-10,0);box(9,.05,400,mat('#3b3d42',.9),18,-9.85,0);box(9,.05,400,mat('#3b3d42',.9),-18,-9.85,0);
   for(let i=0;i<70;i++){const s=i%2?1:-1,w=6+Math.random()*7,h=8+Math.random()*20,px=s*(27+Math.random()*34),q=-110+Math.random()*220;box(w,h,w,mat('#ffffff',.85,0,{map:TEX.city[i%5]}),px,h/2-10,q);box(w*.4,1,w*.4,conc,px,h-9.5,q)}
   for(let q=-90;q<90;q+=9)[-1,1].forEach(s=>{box(.35,3,.35,mat('#5a3d28',.9),s*13.5,-8.4,q);box(2.6,2.4,2.6,mat('#3e7a3b',.95),s*13.5,-6,q)})}
  B.done();
- const crowd=makeCrowd(g,230);
- world=g;scene.add(g);ST={name,sv,ug,tx,hasStairs,opts,crowd,gates};
- fillHall();theme()}
-function fillHall(){const l=level(ST.name),out=[],r=Math.random,ug=ST.ug;
- [-1,1].forEach(s=>{const edge=ug?6.4:3.6,inw=ug?-s:s;DOORS.forEach(dz=>[-1,1].forEach(h=>{for(let i=0;i<Math.round(l*3.4);i++){const px=s*ST.tx+inw*(Math.abs(s*ST.tx-s*edge)+.9+i*.55),pz=dz+h*1.2;if(!(pz>11&&stairX(ug).some(c=>Math.abs(px-c)<2.8)))out.push({x:px,z:pz,r:-inw*Math.PI/2,v:0,f:dz*s>6.5})}}))});
- for(let i=0;i<l*55;i++){const px=ug?(r()<.5?-1:1)*(.3+r()*1.7):(r()<.5?-1:1)*(7.6+r()*1.2);out.push({x:px,z:-22+r()*32,r:r()<.5?0:Math.PI,v:.35+r()*.6})}
- for(let i=0;i<l*28;i++)out.push({x:(r()<.5?-1:1)*(3+r()*7),z:23+r()*4,r:r()*6.28,v:0,y:UP});
- for(let i=0;i<l*6;i++){out.push({x:-9.9,z:35.6+2.4*(i%3)+(i>2?.3:-.2),r:-Math.PI/2,v:0,y:UP})}
+ const crowd=makeCrowd(g,60),walkers=makeCrowd(g,110),steps=escSteps(g,esc);
+ world=g;scene.add(g);ST={name,sv,ug,tx,hasStairs,opts,crowd,gates,walkers,esc,steps,lifts};
+ fillHall();fillAgents();theme()}
+function fillHall(){const l=level(ST.name),out=[],r=Math.random;
+ for(let i=0;i<l*14;i++)out.push({x:(r()<.5?-1:1)*(6.6+r()*3.5),z:23.6+r()*3,r:r()*6.28,y:HY});
+ for(let i=0;i<l*6;i++)out.push({x:-9.9,z:35.6+2.4*(i%3)+(i>2?.3:-.2),r:-Math.PI/2,y:HY});
  fill(ST.crowd,out)}
 /* ---------- scene setup ---------- */
 function init3D(){R=new THREE.WebGLRenderer({canvas:$('c'),antialias:true});R.outputEncoding=THREE.sRGBEncoding;R.toneMapping=THREE.ACESFilmicToneMapping;R.localClippingEnabled=true;
@@ -416,7 +556,6 @@ function buyMenu(){if(G.ticket){toast('You already have a token');return}
  btn(c,'Cancel',close)}
 
 /* ---------- where you can walk ---------- */
-const inStairs=(px,pz)=>ST.hasStairs&&pz<-26;
 function platformSide(t){const s=t.userData.s;return ST.ug?-s:s}
 function canStand(px,pz){
  if(G.where==='train'){const t=trains[G.ride.d],lx=px-t.position.x,ps=platformSide(t);
@@ -425,23 +564,27 @@ function canStand(px,pz){
  /* doorway of a standing train */
  for(const t of trains){if(!t.visible||Math.abs(t.position.z)>.05)continue;const lx=px-t.position.x,ps=platformSide(t);
   if(t.userData.open[ps]>.7&&lx*ps>1&&lx*ps<=1.85&&DOORS.some(q=>Math.abs(pz-q)<.68)){if(!t.userData.boardable){toast('This train terminates here. Please do not board.');return false}return true}}
- const ax=Math.abs(px);
+ const ax=Math.abs(px),hw=hwOf(ST.ug);
+ if(pz>21.1&&pz<22.9&&liftX(ST.ug).some(c=>Math.abs(px-c)<.85))return false;
+ /* balustrades: no hopping sideways between stairs and escalators */
+ const la=laneAt(x,z),lb=laneAt(px,pz);if(la!==null&&lb!==null&&la!==lb)return false;
  /* the hall is reached only by its stairs */
  if((pz>22)!==(z>22)&&!(onHallStair(px)&&onHallStair(x)))return false;
  if(pz>12.3&&pz<=22&&z<=22&&onHallStair(px)!==onHallStair(x))return false;
  if(pz>22)return ax<=11.5&&pz<=43.4&&!(px<-10.6&&pz>34.6)&&!(px>-9&&px<-4.2&&pz>41.4);
  if(pz>=-26)return ST.ug?ax<=6.2:ax>=3.8&&ax<=10.2;
  if(!ST.hasStairs)return false;
- if(pz>=-36)return ST.ug?ax<=2.5:ax>=5&&ax<=8.2;
+ if(pz>=-36)return onHallStair(px);
  if(pz>=-49.8)return ax<=11.6;
  return ST.opts.some(o=>Math.abs(px-o.cx)<1.6)&&pz>=-59.8}
-const heightAt=(px,pz)=>pz>22?UP:pz>12&&onHallStair(px)?(pz-12)*.6:pz>=-26?0:pz>=-36?Math.min(6,(-26-pz)*.6):pz>=-50?6:Math.max(0,6-(-50-pz)*.6);
-function walk(dt){if(freeze>0){freeze-=dt;return}
+const heightAt=(px,pz)=>HY*(pz>22?1:pz>12&&onHallStair(px)?(pz-12)/10:pz>=-26?0:pz>=-36?Math.min(1,(-26-pz)/10):pz>=-50?1:Math.max(0,1-(-50-pz)/10));
+function walk(dt){if(lift)return;if(freeze>0){freeze-=dt;return}
+ if(G.where==='hall'){const o=laneAt(x,z);if(o){const nz=z+o*1.2*dt;if(canStand(x,nz))z=nz}}
  let f=-jy+(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0),s=jx+(keys.d?1:0)-(keys.a?1:0);
  if(keys.arrowleft)yaw+=2*dt;if(keys.arrowright)yaw-=2*dt;if(sit){if(Math.hypot(f,s)>.4){sit=false;x=trains[G.ride.d].position.x}else return}
  const len=Math.hypot(f,s);if(len>1){f/=len;s/=len}if(!f&&!s)return;
  const c=G.where==='train'?trains[G.ride.d].userData.crowd:ST.crowd,ox=G.where==='train'?trains[G.ride.d].position.x:0;
- const busy=c.list.some(q=>Math.abs((q.y||0)-py)<.4&&Math.abs(q.x+ox-x)<.4&&Math.abs(q.z-z)<.4);
+ const busy=c.list.concat(G.where==='hall'?ST.walkers.list:[]).some(q=>Math.abs((q.y||0)-py)<.4&&Math.abs(q.x+ox-x)<.4&&Math.abs(q.z-z)<.4);
  const v=(run||keys.shift?6.2:3.6)*(busy?.55:1)*dt;
  let nx=x+(-Math.sin(yaw)*f+Math.cos(yaw)*s)*v,nz=z+(-Math.cos(yaw)*f-Math.sin(yaw)*s)*v;
  if(G.where==='hall'){
@@ -525,17 +668,18 @@ function update(dt){action=null;let guide='',vel=0,moving=false;
    action=sit?['Stand up',()=>{sit=false;x=trains[r.d].position.x}]:['Take a seat',()=>{sit=true;x=trains[r.d].position.x+(lx<0?-1.05:1.05);const c=CARS.reduce((a,q)=>Math.abs(q-z)<Math.abs(a-z)?q:a);z=Math.max(c-1.8,Math.min(c+1.8,z));yaw=lx<0?-Math.PI/2:Math.PI/2;pitch=0}]}}
  else{world.visible=true;const L=legs(route(G.st,G.dest)),leg=L[0];
   const info=trains.map(t=>platformTrain(t,dt,leg));
-  if(G.st===G.dest&&G.t0)guide=G.ticket?(z>22?'You have arrived. Go to the exit gates.':'You have arrived. Take the stairs up to the exit gates.'):'Walk out through EXIT.';
+  if(G.st===G.dest&&G.t0)guide=G.ticket?(z>22?'You have arrived. Go to the exit gates.':`You have arrived. Go ${ST.ug?'up':'down'} to the exit gates.`):'Walk out through EXIT.';
   else if(G.st===G.dest)guide='Pick a new destination from Route.';
-  else if(!G.ticket)guide=z>22?'Buy a token at the machines on the left.':'Take the stairs up to the token hall.';
+  else if(!G.ticket)guide=z>22?'Buy a token at the machines on the left.':`Go ${ST.ug?'up':'down'} to the token hall: stairs, escalator or lift.`;
   else if(leg&&(leg.s!==G.sv||leg.from!==G.st))guide=`Change to the ${SV[leg.s].name} Line: take the stairs at the far end.`;
-  else if(leg)guide=z>22?'Go through security and the gates, then down the stairs.':`Platform ${leg.d+1}, towards ${towards(leg.s,leg.d,G.st)}. Walk in when doors open.`;
+  else if(leg)guide=z>22?`Go through security and the gates, then ${ST.ug?'down':'up'} to the platform.`:`Platform ${leg.d+1}, towards ${towards(leg.s,leg.d,G.st)}. Walk in when doors open.`;
   if(x<-6&&z>34&&!G.ticket)action=['Buy token',buyMenu];
   if(z>41.5&&Math.abs(x)<2.5&&G.st===G.dest&&G.t0)action=['Exit station',arrived];
   $('where').textContent=G.st+' · '+SV[G.sv].name+' Line';
   $('info').textContent=`${info.join(' · ')}  |  ₹${G.money}  |  ${G.ticket?'Token ✓  |  ':''}To: ${G.dest}`;
-  if(!paused){ST.crowd.list.forEach(q=>{if(!q.v)return;q.z+=Math.cos(q.r)*q.v*dt;if(q.z>10){q.z=10;q.r=Math.PI}if(q.z<-23){q.z=-23;q.r=0}});place(ST.crowd)}
-  ST.gates.forEach(f=>{const near=Math.abs(x-f.userData.c)<1.1&&Math.abs(z-28)<2.4&&G.ticket&&(z>28||G.st===G.dest)||(!G.ticket&&z<28&&Math.abs(x-f.userData.c)<1.1&&z>25.6);f.position.x+=((f.userData.x+(near?f.userData.h*.42:0))-f.position.x)*Math.min(1,dt*8);f.scale.x+=((near?.12:1)-f.scale.x)*Math.min(1,dt*8)})}
+  const la=liftAction();if(la)action=la;
+  ST.gates.forEach(f=>{const other=ST.walkers.list.some(a=>Math.abs(a.x-f.userData.c)<.9&&Math.abs(a.z-28)<1.6&&a.y===HY),near=other||Math.abs(x-f.userData.c)<1.1&&Math.abs(z-28)<2.4&&G.ticket&&(z>28||G.st===G.dest)||(!G.ticket&&z<28&&Math.abs(x-f.userData.c)<1.1&&z>25.6);f.position.x+=((f.userData.x+(near?f.userData.h*.42:0))-f.position.x)*Math.min(1,dt*8);f.scale.x+=((near?.12:1)-f.scale.x)*Math.min(1,dt*8)})}
+ runAgents(dt);runSteps();runLift(dt);
  drawScroll(moving,vel,dt,G.where==='train'?trains[G.ride.d].position.x:0);
  $('guide').textContent=guide;const a=$('act');a.hidden=!action;if(action&&a.textContent!==action[0])a.textContent=action[0]}
 
@@ -547,7 +691,7 @@ function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;
  if(say&&now()-sayT>6)say='';
  if(t-sentAt>150){sentAt=t;share()}
  syncFriends();
- py+=(heightAt(x,z)*(G.where==='hall'?1:0)-py)*Math.min(1,dt*14);
+ if(!lift)py+=(heightAt(x,z)*(G.where==='hall'?1:0)-py)*Math.min(1,dt*14);
  const moving=!paused&&(jx||jy)&&!sit;bob=moving?bob+dt*(run?13:9):0;
  cam.position.set(x,py+(sit?1.22:1.66)+(moving?Math.sin(bob)*.025:0),z);cam.rotation.set(pitch,yaw,0);
  sun.position.set(x+5,py+16,z+7);sun.target.position.set(x,py,z);
@@ -557,7 +701,7 @@ function avatarMenu(back){const c=card('Your avatar','');const cv2=document.crea
  let fig;const draw=()=>{if(!pr)return;if(fig){sc.remove(fig);disposeTree(fig)}fig=human(AV);fig.rotation.y=.45;sc.add(fig);pr.render(sc,ca)};
  PARTS.forEach(([name,opts],i)=>{const lb=document.createElement('label');lb.textContent=name;const se=document.createElement('select');opts.forEach((o,j)=>se.add(new Option(o,j,false,AV[i]===j)));se.onchange=()=>{AV[i]=+se.value;draw()};lb.append(se);c.append(lb)});
  btn(c,'Save avatar',()=>{try{localStorage.setItem('metro-avatar',JSON.stringify(AV))}catch(e){}if(pr){pr.dispose();pr.forceContextLoss()}share();back()},true);draw()}
-function startAt(name,dest){G.from=name;const first=legs(route(name,dest))[0];G.st=name;G.sv=first.s;G.dest=dest;G.where='hall';G.ride=null;G.ticket=false;G.checked=false;G.t0=now();sit=false;shift={x:0,z:0};x=0;z=41;yaw=0;pitch=0;py=UP;buildStation(name,first.s);resetTrains();called={}}
+function startAt(name,dest){G.from=name;const first=legs(route(name,dest))[0];G.st=name;G.sv=first.s;G.dest=dest;G.where='hall';G.ride=null;G.ticket=false;G.checked=false;G.t0=now();sit=false;shift={x:0,z:0};x=0;z=41;yaw=0;pitch=0;buildStation(name,first.s);py=HY;resetTrains();called={}}
 function newTrip(){const c=card('Plan your journey',''),nm=document.createElement('input');nm.placeholder='Your name';nm.maxLength=12;nm.value=G.name;nm.setAttribute('aria-label','Your name');nm.className='wide';nm.id='nameI';nm.oninput=()=>G.name=nm.value.trim().slice(0,12);c.append(nm);
  const gn=document.createElement('select');gn.id='genI';gn.className='wide';gn.setAttribute('aria-label','Gender (required)');[['','Select gender (required)'],['m','Male'],['f','Female']].forEach(([v,t])=>gn.add(new Option(t,v,false,G.gender===v)));gn.onchange=()=>G.gender=gn.value;c.append(gn);
  const a=picker(c,'Start station',G.st),b=picker(c,'Destination',G.dest),p=c.querySelector('p');
@@ -634,7 +778,7 @@ function together(p){const q=p.presence;if(q.w!==G.where)return false;
 function syncFriends(){const seen=new Set(),ox=G.where==='train'?trains[G.ride.d].position.x:0;peers.filter(fresh).filter(together).forEach(p=>{const q=p.presence,tx=(+q.x||0)+ox,ty=+q.y||0,tz=+q.z||0;seen.add(p.peer);let o=friendObjs.get(p.peer);
   if(o&&o.userData.av!==String(q.a)){scene.remove(o);disposeTree(o);o=null}
   if(!o){o=new THREE.Group();o.userData.av=String(q.a);o.add(human(q.a));const l=sign(1.4,.46,300,100);l.position.y=2.25;o.add(l);o.userData.l=l;o.position.set(tx,ty,tz);scene.add(o);friendObjs.set(p.peer,o)}
-  o.position.x+=(tx-o.position.x)*.2;o.position.y+=(ty-o.position.y)*.2;o.position.z+=(tz-o.position.z)*.2;
+  const ox0=o.position.x,oz0=o.position.z;o.position.x+=(tx-o.position.x)*.2;o.position.y+=(ty-o.position.y)*.2;o.position.z+=(tz-o.position.z)*.2;o.children[0].userData.walk(Math.min(.2,Math.hypot(o.position.x-ox0,o.position.z-oz0)));
   const msg=String(q.m||'').slice(0,28);write(o.userData.l,msg?[String(q.n).slice(0,12),msg]:[String(q.n).slice(0,12)],'#101828');o.userData.l.rotation.y=Math.atan2(x-o.position.x,z-o.position.z)});
  friendObjs.forEach((o,k)=>{if(!seen.has(k)){scene.remove(o);disposeTree(o);friendObjs.delete(k)}})}
 $('friendsB').onclick=()=>{const live=peers.filter(fresh),c=card('Friends',!room?'Not connected to friends. Check your internet, then reload the page.':live.length?'':'No friends are playing right now. Send them the website link.');
